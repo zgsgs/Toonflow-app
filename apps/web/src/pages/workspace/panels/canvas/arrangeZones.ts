@@ -1,7 +1,7 @@
 import { nextTick } from "vue";
 import type { useVueFlow } from "@vue-flow/core";
 import { graphlib, layout } from "@dagrejs/dagre";
-import { getSelectionTree } from "./selectionNodes";
+import { fitGroupBounds, getSelectionTree } from "./selectionNodes";
 
 /** 资产区与生产区之间的分隔带宽度（画布单位），够连线穿过又不显得挤。 */
 const ZONE_GAP = 600;
@@ -28,10 +28,23 @@ export async function arrangeCanvasByZones(flow: Flow, signal?: AbortSignal, get
   const snapshot: Snapshot = allNodes.map(node => ({ id: node.id, position: { ...node.position } }));
   if (!allNodes.length) return { snapshot, viewport: { ...flow.viewport.value }, arrangedNodeIds: [] as string[] };
 
+  // ACT: 分列前先把每个分组框贴合到实际内容。框比内容大就会把邻居推远、框比内容小就会盖住邻居，
+  // ACT: 贴合后按框打包才能真正做到互不遮挡（含嵌套分组，从最内层往外逐层贴合）。
+  fitGroupBounds(allNodes, new Set(allNodes.filter(node => node.type === "canvasGroup")));
+  await nextTick();
+  flow.updateNodeInternals(allNodes.map(node => node.id));
+  await nextTick();
+  signal?.throwIfAborted();
+
   const roots = allNodes.filter(node => !node.parentNode);
   const units = roots.map(root => {
     const children = allNodes.filter(node => node.parentNode === root.id);
-    return { root, children, width: root.dimensions.width, height: root.dimensions.height };
+    // ACT: 分组框偶尔仍小于子节点（子节点尺寸未测到时 fitGroupBounds 会跳过），这里按两者取大，保证不会压到邻居。
+    const extents = children.filter(child => child.dimensions.width > 0 && child.dimensions.height > 0)
+      .map(child => ({ right: child.position.x + child.dimensions.width, bottom: child.position.y + child.dimensions.height }));
+    const width = Math.max(root.dimensions.width, ...extents.map(extent => extent.right));
+    const height = Math.max(root.dimensions.height, ...extents.map(extent => extent.bottom));
+    return { root, children, width, height };
   });
 
   const incoming = new Set(flow.getEdges.value.map(edge => `${edge.target}`));
