@@ -1,3 +1,4 @@
+import { autoPlaceEnabled, findFreeSpot } from "./autoPlace";
 import { provide, shallowReactive } from "vue";
 import { isNode, type Edge, type Node, type useVueFlow } from "@vue-flow/core";
 import type { MediaToolResults, MediaToolResultState } from "@toonflow/node-shared/mediaTools";
@@ -25,7 +26,9 @@ export function useMediaToolResults(flow: ReturnType<typeof useVueFlow>) {
         return;
       }
       pending.set(node.id, state);
-      flow.addNodes({ ...node, selectable: false, connectable: false, deletable: false });
+      // ACT: 插件回传的节点也是程序建的，落点做一次避让，避免盖住画布上已有节点。
+      const position = autoPlaceEnabled() ? findFreeSpot(flow, node.position ?? { x: 0, y: 0 }) : node.position;
+      flow.addNodes({ ...node, position, selectable: false, connectable: false, deletable: false });
     },
     discard(ids) {
       const removed = ids.filter(id => pending.has(id));

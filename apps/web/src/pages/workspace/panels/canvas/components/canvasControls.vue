@@ -26,9 +26,16 @@
                   </template>
                   <div class="zoomMenu">
                     <el-button text @click="undoArrange">撤销整理</el-button>
+                    <el-divider />
+                    <el-switch v-model="autoPlace" size="small" inline-prompt active-text="自动避让" inactive-text="自由摆放" />
                   </div>
                 </el-popover>
               </span>
+            </el-tooltip>
+            <el-tooltip :showArrow="false" content="分区整理：资产靠左、生成流程靠右" placement="top" :hideAfter="0" :enterable="false" :triggerKeys="[]">
+              <el-button class="toolButton" text :disabled="!canArrange" aria-label="分区整理" @click="arrangeByZones">
+                <icon-columns :size="18" />
+              </el-button>
             </el-tooltip>
             <el-tooltip :showArrow="false" :content="showMap ? '隐藏地图' : '显示地图'" placement="top" :hideAfter="0" :enterable="false" :triggerKeys="[]">
               <el-button
@@ -126,12 +133,14 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { Panel, useVueFlow, type XYPosition } from "@vue-flow/core";
 import { MiniMap } from "@vue-flow/minimap";
-import { IconMap, IconMagnet, IconFocusCentered } from "@tabler/icons-vue";
+import { IconMap, IconMagnet, IconFocusCentered, IconColumns } from "@tabler/icons-vue";
 import { ElMessage } from "element-plus";
 import canvasToolButtons, { type CanvasPointerTool } from "@/pages/workspace/components/canvasToolButtons.vue";
 import { generalSettings } from "@/stores/settings";
 import { canvasLayouts } from "@/lib/canvasLayouts";
 import { arrangeCanvas } from "../arrangeCanvas";
+import { arrangeCanvasByZones } from "../arrangeZones";
+import { autoPlaceEnabled, setAutoPlaceEnabled } from "../autoPlace";
 
 const props = defineProps<{
   active: boolean;
@@ -154,6 +163,8 @@ const zoomPercent = computed(() => Math.round(viewport.value.zoom * 100));
 const layoutSnapshot = ref<{ id: string; position: XYPosition }[]>();
 const undoPopoverVisible = ref(false);
 const arranging = ref(false);
+const autoPlace = ref(autoPlaceEnabled());
+watch(autoPlace, value => setAutoPlaceEnabled(value));
 let arrangeController: AbortController | undefined;
 const canArrange = computed(() => {
   const nodes = getNodes.value.filter((node) => !node.parentNode);
@@ -197,6 +208,27 @@ async function arrangeNodes() {
     });
   } catch (error) {
     if (!controller.signal.aborted) ElMessage.error(error instanceof Error ? error.message : "整理画布失败");
+  } finally {
+    arrangeController = undefined;
+    arranging.value = false;
+  }
+}
+
+async function arrangeByZones() {
+  if (!canArrange.value) return;
+  const controller = new AbortController();
+  arrangeController = controller;
+  arranging.value = true;
+  try {
+    await props.batchHistory(async () => {
+      const { snapshot, arrangedNodeIds } = await arrangeCanvasByZones(flow, controller.signal);
+      controller.signal.throwIfAborted();
+      if (!arrangedNodeIds.length) return;
+      layoutSnapshot.value = snapshot;
+      undoPopoverVisible.value = true;
+    });
+  } catch (error) {
+    if (!controller.signal.aborted) ElMessage.error(error instanceof Error ? error.message : "分区整理失败");
   } finally {
     arrangeController = undefined;
     arranging.value = false;
