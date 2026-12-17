@@ -86,11 +86,28 @@ export async function arrangeCanvasByZones(flow: Flow, signal?: AbortSignal, get
     y: Math.min(...roots.map(node => node.position.y)),
   };
 
-  // ACT: 资产列顺序一次定死：有内容的按当前上下顺序，空分组排最后；后续重排沿用这个顺序，列不会自己换位。
-  const hasContent = (unit: Unit) => unit.children.length > 0;
-  const filled = assets.filter(hasContent).sort((left, right) => left.root.position.y - right.root.position.y);
-  const empty = assets.filter(unit => !hasContent(unit)).sort((left, right) => right.height - left.height);
-  const assetOrder = [...filled, ...empty].map(unit => unit.root.id);
+  /**
+   * ACT: 资产列顺序按分组标题里的编号固定排，不再看当前上下位置，整理几次结果都一样。
+   * 例外：文本资产钉最左、分镜资产钉最右（用户指定），没编号的分组排在分镜之前、
+   * 有编号的按号排；空分组也照号排，方便照着编号往回填内容。
+   * 分组本身没编号时（外层套了一层「分组」）向下取第一个子分组的标题。
+   */
+  const unitLabel = (unit: Unit) => {
+    const own = String((unit.root.data as { label?: string } | undefined)?.label ?? "");
+    if (/\d/.test(own)) return own;
+    const child = unit.children.find(item => /\d/.test(String((item.data as { label?: string } | undefined)?.label ?? "")));
+    return String((child?.data as { label?: string } | undefined)?.label ?? own);
+  };
+  const orderKey = (unit: Unit) => {
+    const label = unitLabel(unit);
+    if (/文本/.test(label)) return -1000;
+    if (/分镜/.test(label)) return 10_000;
+    const matched = label.match(/(\d+)/);
+    return matched ? Number(matched[1]) : 5000;
+  };
+  const assetOrder = [...assets]
+    .sort((left, right) => orderKey(left) - orderKey(right) || left.root.position.x - right.root.position.x)
+    .map(unit => unit.root.id);
 
   // ACT: 生产区的位置一次算好（dagre 从左到右），后续只整体右移，保持流程图形状不变。
   const graph = new graphlib.Graph();
@@ -132,13 +149,16 @@ export async function arrangeCanvasByZones(flow: Flow, signal?: AbortSignal, get
   signal?.throwIfAborted();
 
   // ACT: 素材真正的尺寸要等图片解码完才准，加载完成后再贴合 + 重排两次，列间距按新宽度重算，不会因为框变宽而互相压住。
-  for (const delay of [600, 1800]) {
-    globalThis.setTimeout(() => {
-      if (signal?.aborted) return;
-      fitGroupBounds(getNodes(), groups, { shrink: false });
-      void pack(false);
-    }, delay);
-  }
+  // 两次必须串行：并行 setTimeout 会在第一次的 pack 还没落地时被第二次的贴合插入，
+  // 贴合会把分组框挪去包住凸出的子节点，结果分组跑偏、列错位。
+  const refitLater = async (delayMs: number) => {
+    await new Promise<void>(resolve => globalThis.setTimeout(resolve, delayMs));
+    if (signal?.aborted) return;
+    fitGroupBounds(getNodes(), groups, { shrink: false });
+    await nextTick();
+    await pack(false);
+  };
+  void refitLater(600).then(() => refitLater(1200)).catch(() => {});
 
   return { snapshot, viewport: { ...flow.viewport.value }, arrangedNodeIds: roots.map(node => node.id) };
 }
