@@ -26,8 +26,6 @@
                   </template>
                   <div class="zoomMenu">
                     <el-button text @click="undoArrange">撤销整理</el-button>
-                    <el-divider />
-                    <el-switch v-model="autoPlace" size="small" inline-prompt active-text="自动避让" inactive-text="自由摆放" />
                   </div>
                 </el-popover>
               </span>
@@ -35,6 +33,17 @@
             <el-tooltip :showArrow="false" content="分区整理：资产靠左、生成流程靠右" placement="top" :hideAfter="0" :enterable="false" :triggerKeys="[]">
               <el-button class="toolButton" text :disabled="!canArrange" aria-label="分区整理" @click="arrangeByZones">
                 <icon-columns :size="18" />
+              </el-button>
+            </el-tooltip>
+            <el-tooltip :showArrow="false" :content="autoPlace ? '自动避让已开启：新建节点自动找空位' : '自动避让已关闭：新建节点按原位摆放'" placement="top" :hideAfter="0" :enterable="false" :triggerKeys="[]">
+              <el-button
+                class="toolButton"
+                text
+                :type="autoPlace ? 'primary' : 'default'"
+                :aria-pressed="autoPlace"
+                aria-label="自动避让"
+                @click="autoPlace = !autoPlace">
+                <icon-arrows-move :size="18" />
               </el-button>
             </el-tooltip>
             <el-tooltip :showArrow="false" :content="showMap ? '隐藏地图' : '显示地图'" placement="top" :hideAfter="0" :enterable="false" :triggerKeys="[]">
@@ -133,7 +142,7 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { Panel, useVueFlow, type XYPosition } from "@vue-flow/core";
 import { MiniMap } from "@vue-flow/minimap";
-import { IconMap, IconMagnet, IconFocusCentered, IconColumns } from "@tabler/icons-vue";
+import { IconMap, IconMagnet, IconFocusCentered, IconColumns, IconArrowsMove } from "@tabler/icons-vue";
 import { ElMessage } from "element-plus";
 import canvasToolButtons, { type CanvasPointerTool } from "@/pages/workspace/components/canvasToolButtons.vue";
 import { generalSettings } from "@/stores/settings";

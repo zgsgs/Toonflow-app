@@ -79,33 +79,19 @@ export async function arrangeCanvasByZones(flow: Flow, signal?: AbortSignal, get
     y: Math.min(...roots.map(node => node.position.y)),
   };
 
-  // ACT: 左区按当前上下顺序分列排资产，单列超过 COLUMN_LIMIT 就换下一列，避免排成一条又长又细的竖线。
-  // ACT: 空分组（没有子节点）单独排在最后一列，避免一个 3000 高的空框把真正的资产挤到下一列。
+  // ACT: 左区一类资产一列：每个素材分组单独占一列，不管它多高多短都不与其他分组拼列，列宽按该组最宽者取。
+  // ACT: 有内容的分组按当前上下顺序从左到右排，空分组排在最后，避免空框把真资产挤到后面。
   const hasContent = (unit: typeof assets[number]) => unit.children.length > 0;
   const filled = assets.filter(hasContent).sort((left, right) => left.root.position.y - right.root.position.y);
   const empty = assets.filter(unit => !hasContent(unit)).sort((left, right) => right.height - left.height);
   const assetSorted = [...filled, ...empty];
-  const COLUMN_LIMIT = 2200;
   const positions: Snapshot = [];
   let columnX = origin.x;
-  let columnY = origin.y;
-  let columnWidth = 0;
   for (const unit of assetSorted) {
-    if (!hasContent(unit) && columnY > origin.y) {
-      columnX += columnWidth + UNIT_GAP;
-      columnY = origin.y;
-      columnWidth = 0;
-    }
-    if (columnY > origin.y && columnY + unit.height - origin.y > COLUMN_LIMIT) {
-      columnX += columnWidth + UNIT_GAP;
-      columnY = origin.y;
-      columnWidth = 0;
-    }
-    positions.push({ id: unit.root.id, position: { x: columnX, y: columnY } });
-    columnY += unit.height + UNIT_GAP;
-    columnWidth = Math.max(columnWidth, unit.width);
+    positions.push({ id: unit.root.id, position: { x: columnX, y: origin.y } });
+    columnX += unit.width + UNIT_GAP;
   }
-  const assetColumnWidth = columnX + columnWidth - origin.x;
+  const assetColumnWidth = columnX - UNIT_GAP - origin.x;
 
   // ACT: 右区按连通关系重新做一次从左到右的流程排布，只算生产单元。
   const graph = new graphlib.Graph();
