@@ -94,6 +94,23 @@ export function useNodeReferences(handleId = "in") {
     if (!disposed) return referenceMentions.value.find(item => item.id === referenceId);
   }
 
+  // 资产编码 → 引用：按节点标签里的编码（如「CH01｜唐龙·角色卡」）定位并自动连线。
+  async function resolveAssetCodes(codes: string[]) {
+    const resolved: Record<string, ReferenceMention> = {};
+    for (const raw of codes) {
+      const code = raw.replace(/-/g, "").toUpperCase();
+      const candidates = materialMentions.value
+        .map(item => ({ item, score: codeMatchScore(item.name, code) }))
+        .filter(entry => entry.score >= 0 && !entry.item.disabled)
+        .sort((a, b) => a.score - b.score || dataTypeRank(a.item.dataType) - dataTypeRank(b.item.dataType));
+      const hit = candidates[0]?.item;
+      if (!hit) continue;
+      const reference = await selectMaterialReference(hit.id);
+      if (reference) resolved[code] = reference;
+    }
+    return resolved;
+  }
+
   async function selectAssetReference() {
     if (disposed || findNode(id) !== node) return;
     if (!selectNodeAsset) throw new Error("当前画布未提供全局素材库选择能力");
@@ -120,7 +137,24 @@ export function useNodeReferences(handleId = "in") {
     ));
   }
 
-  return { refList, referenceMentions, materialMentions, selectMaterialReference, selectAssetReference, setReferencePreview, removeReference };
+  return { refList, referenceMentions, materialMentions, selectMaterialReference, selectAssetReference, resolveAssetCodes, setReferencePreview, removeReference };
+}
+
+function dataTypeRank(dataType: string) {
+  return ({ IMAGE: 0, VIDEO: 1, AUDIO: 2, STRING: 3 } as Record<string, number>)[dataType] ?? 4;
+}
+
+/**
+ * 编码匹配打分：标签以编码开头（「CH01｜…」「CH01_唐龙」）优先，
+ * 编码后紧跟分隔符次之，嵌在单词中间（如 CH010）视为不命中。
+ */
+function codeMatchScore(label: string, code: string) {
+  const text = label.toUpperCase();
+  const index = text.indexOf(code);
+  if (index < 0) return -1;
+  const rest = text.slice(index + code.length);
+  if (rest === "" || /^[｜|:：\s\-_/.·]/.test(rest)) return index === 0 ? 0 : 1;
+  return -1;
 }
 
 function referenceKey(item: { source: string; sourceHandle: string }) {

@@ -35,6 +35,7 @@ import xSender, { type AnyTagProps, type MentionItem } from "x-sender";
 import "x-sender/lib/XSender.css";
 import type { MaterialMention, ReferenceMention } from "../useNodeReferences";
 import { getPromptText } from "../promptText";
+import { extractAssetCodes } from "../assetCode";
 import promptReferenceMenu from "./promptReferenceMenu.vue";
 
 type Reference = ReferenceMention;
@@ -43,6 +44,8 @@ const props = defineProps<{
   materials?: MaterialMention[];
   selectMaterial?: (id: string) => Promise<Reference | undefined>;
   selectAsset?: () => Promise<Reference | undefined>;
+  /** 资产编码自动引用：输入/粘贴编码后自动连线并把编码替换成引用标签。 */
+  resolveCodes?: (codes: string[]) => Promise<Record<string, Reference>>;
   expandable?: boolean;
   placeholder?: string;
 }>();
@@ -131,8 +134,56 @@ async function chooseReference(select: () => Reference | undefined | Promise<Ref
   }
 }
 
-function previewReference(event: MouseEvent) {
-  const tag = event.target instanceof Element ? event.target.closest<HTMLElement>(".imageReference[data-reference-id]") : null;
+// ACT: 资产编码引用——粘贴或手打 CH01/SC03 这类唯一编码时，自动连线并在原位换成引用标签。
+let linkingCodes = false;
+let linkTimer: ReturnType<typeof setTimeout> | undefined;
+const warnedCodes = new Set<string>();
+
+function scheduleLinkAssetCodes(delay = 220) {
+  if (!props.resolveCodes) return;
+  if (linkTimer) clearTimeout(linkTimer);
+  linkTimer = setTimeout(() => { void linkAssetCodes(); }, delay);
+}
+
+async function linkAssetCodes() {
+  const instance = sender;
+  if (!instance || !props.resolveCodes || linkingCodes) return;
+  const codes = extractAssetCodes(getPromptText(instance.getModel()));
+  if (!codes.length) return;
+  linkingCodes = true;
+  closeMentionMenu();
+  try {
+    const resolved = await props.resolveCodes(codes);
+    const entries = Object.entries(resolved);
+    if (sender !== instance) return;
+    if (!entries.length) {
+      const fresh = codes.filter(code => !warnedCodes.has(code));
+      codes.forEach(code => warnedCodes.add(code));
+      if (fresh.length) ElMessage.warning(`未匹配到资产编码：${fresh.join(" / ")}（确认资产在画布上且标签带编码）`);
+      return;
+    }
+    Object.keys(resolved).forEach(code => warnedCodes.delete(code));
+    const next = instance.getModel().map(line => line.map(tag => {
+      if (tag.type !== "Write") return tag;
+      let value = tag.text;
+      for (const [code, reference] of entries) {
+        const matched = /^([A-Z]+)(\d+)$/.exec(code);
+        if (!matched) continue;
+        const pattern = new RegExp(`\\b${matched[1]}-?0*${matched[2]}\\b`, "gi");
+        value = value.replace(pattern, reference.value);
+      }
+      return value === tag.text ? tag : { ...tag, text: value };
+    }));
+    syncModel(next);
+    ElMessage.success(`已自动引用 ${entries.length} 个资产：${entries.map(([code]) => code).join(" / ")}`);
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : "按编码引用资产失败");
+  } finally {
+    linkingCodes = false;
+  }
+}
+
+function previewReference(event: MouseEvent) {  const tag = event.target instanceof Element ? event.target.closest<HTMLElement>(".imageReference[data-reference-id]") : null;
   const reference = props.references.find(item => item.id === tag?.dataset.referenceId);
   if (!reference?.avatar || reference.previewable === false) return;
   event.preventDefault();
@@ -288,7 +339,7 @@ watch(senderElement, (element, _previous, onCleanup) => {
   const initialModel: AnyTagProps[][] = model.value.length ? model.value : text.value.split("\n").map(text => [{ type: "Write", text }]);
   const instance = new xSender(element, {
     autoFocus: false,
-    placeholder: props.placeholder ?? "描述一下生成风格提示词，输入 @ 引用参考",
+    placeholder: props.placeholder ?? "描述生成风格提示词；输入 @ 引用参考，或直接粘贴 CH01 / SC03 这类资产编码自动引用",
     chatStyle: { minHeight: "70px", maxHeight: "180px", fontSize: "14px", lineHeight: "1.6" },
     getPopupContainer: () => popup,
     // ACT: XSender 1.4.6 不支持分组候选渲染，扩展引用菜单由 Vue 管理，标签仍走编辑器公开 API。
@@ -344,6 +395,7 @@ watch(senderElement, (element, _previous, onCleanup) => {
   instance.bus.on("textPrompt", xSender.EventSet.EVENT_COMMON_CHANGE, () => {
     syncModel();
     updateMentionMenu();
+    scheduleLinkAssetCodes();
   });
   syncModel(initialModel);
   // ACT: XSender 1.4.6 默认复制标签名称；复用库截取的选区模型，仅覆盖纯文本，保留富文本粘贴。
@@ -353,6 +405,9 @@ watch(senderElement, (element, _previous, onCleanup) => {
   };
   editor.addEventListener("copy", copyText);
   editor.addEventListener("cut", copyText);
+  // 粘贴一大段提示词后立刻解析编码，比等输入事件更及时。
+  const pasteCodes = () => scheduleLinkAssetCodes(80);
+  editor.addEventListener("paste", pasteCodes);
   const updateMentionCursor = (event: KeyboardEvent | MouseEvent) => {
     if (event instanceof KeyboardEvent && ["Escape", "Enter", "ArrowUp", "ArrowDown"].includes(event.key)) return;
     void instance.nextTick(() => { if (sender === instance) updateMentionMenu(); });
@@ -384,6 +439,8 @@ watch(senderElement, (element, _previous, onCleanup) => {
     closeMentionMenu();
     editor.removeEventListener("copy", copyText);
     editor.removeEventListener("cut", copyText);
+    editor.removeEventListener("paste", pasteCodes);
+    if (linkTimer) clearTimeout(linkTimer);
     editor.removeEventListener("keyup", updateMentionCursor);
     editor.removeEventListener("click", updateMentionCursor);
     document.removeEventListener("pointerdown", closeOutside, true);

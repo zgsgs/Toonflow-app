@@ -25,7 +25,7 @@
     <template #bottom>
       <el-card class="promptCard" shadow="never" :bodyStyle="{ padding: '14px 16px 12px' }">
         <referenceItem v-if="refList.length" v-model="refList" @preview="setReferencePreview" @remove="removeReference" />
-        <promptInput v-model="data.promptModel" v-model:text="data.prompt" :references="referenceMentions" :materials="materialMentions" :selectMaterial="selectMaterialReference" :selectAsset="selectAssetReference" placeholder="描述您想要的音频效果或输入待朗读文本" expandable />
+        <promptInput v-model="data.promptModel" v-model:text="data.prompt" :references="referenceMentions" :materials="materialMentions" :selectMaterial="selectMaterialReference" :selectAsset="selectAssetReference" :resolveCodes="resolveAssetCodes" placeholder="描述您想要的音频效果或输入待朗读文本" expandable />
         <div class="promptFooter">
           <modelSelect
             :empty="!models.length"
@@ -95,7 +95,7 @@ defineOptions({
   inheritAttrs: false,
   icon: IconMusicBolt,
   handles: [
-    { id: "in", type: "target", dataType: ["IMAGE", "AUDIO", "STRING"], label: "图片或音频限1个，文本不限" },
+    { id: "in", type: "target", dataType: ["IMAGE", "AUDIO", "VIDEO", "STRING"], label: "图片/视频限1个，音频最多6段，文本不限" },
     { id: "audio", type: "source", dataType: "AUDIO", label: "音频输出" },
   ] satisfies NodeHandle[],
 });
@@ -109,7 +109,7 @@ data.value.language ??= "zh-CN";
 data.value.sampleRate ??= 24000;
 data.value.format ??= "wav";
 data.value.other ??= {};
-const { refList, referenceMentions, materialMentions, selectMaterialReference, selectAssetReference, setReferencePreview, removeReference } = useNodeReferences();
+const { refList, referenceMentions, materialMentions, selectMaterialReference, selectAssetReference, resolveAssetCodes, setReferencePreview, removeReference } = useNodeReferences();
 const models = shallowRef<NodeMediaModel[]>([]);
 const modelsLoading = ref(false);
 const uploading = ref(false);
@@ -145,6 +145,7 @@ const generationInput = computed<Omit<NodeAudioRequest, "directory"> | undefined
     outputDirectory: `assets/${id}`,
     images: refList.value.flatMap(item => item.dataType === "IMAGE" && item.value ? [{ path: item.value.url, mimeType: item.value.mimeType }] : []),
     audios: refList.value.flatMap(item => item.dataType === "AUDIO" && item.value ? [{ path: item.value.url, mimeType: item.value.mimeType }] : []),
+    videos: refList.value.flatMap(item => item.dataType === "VIDEO" && item.value ? [{ path: item.value.url, mimeType: item.value.mimeType }] : []),
   };
 });
 const mediaQuote = useMediaPrice(ai, "audio", () => generationInput.value, () => selectedModel.value?.supportsPrice === true);
@@ -155,7 +156,10 @@ watch(busy, value => { if (!value && modelsRefreshPending) void refreshProviderM
 const previewUrl = files.useFileUrl(outputFile, error => showNodeError(error, "音频读取失败"));
 
 function referencesAllowed(values: NodeInputValue[]) {
-  return values.filter(item => isTypeCompatible(item.dataType, ["IMAGE", "AUDIO"])).length <= 1;
+  // 图片与视频各限 1 个（Seed-Audio 1.5 里两者互斥），参考音频最多 6 段
+  const visual = values.filter(item => isTypeCompatible(item.dataType, ["IMAGE", "VIDEO"])).length;
+  const audios = values.filter(item => isTypeCompatible(item.dataType, ["AUDIO"])).length;
+  return visual <= 1 && audios <= 6;
 }
 
 const inputs = useNodeInputs();
@@ -287,13 +291,13 @@ function getConfig() {
     languages: languageOptions,
     sampleRates: sampleRateOptions,
     formats: formatOptions,
-    inputLimits: { text: "unlimited", imageOrAudio: 1 },
+    inputLimits: { text: "unlimited", imageOrVideo: 1, audio: 6 },
   };
 }
 
 nodeTools.register({
   name: "getConfig",
-  description: "读取此音频生成节点的配置、自定义配置 other、可选音频模型、语种、采样率、输出格式与输入数量限制，models 中的 rules 声明自定义字段，不含密钥；文本不限，图片与音频互斥且合计最多一个，具体模型能力由供应商校验",
+  description: "读取此音频生成节点的配置、自定义配置 other、可选音频模型、语种、采样率、输出格式与输入数量限制，models 中的 rules 声明自定义字段，不含密钥；文本不限，图片或视频最多 1 个、参考音频最多 6 段，具体模型能力由供应商校验",
   parameters: z.strictObject({}),
   async execute(_args, { signal }) {
     signal?.throwIfAborted();
@@ -346,7 +350,7 @@ nodeTools.register({
 });
 nodeTools.register({
   name: "generateAudio",
-  description: "使用当前提示词、模型、语种、采样率、格式和可选参考图片或音频启动后台生成；图片与音频互斥且合计最多一个，文本不限；立即返回已开始，用 getGenerationStatus 查询结果、cancelGeneration 停止",
+  description: "使用当前提示词、模型、语种、采样率、格式和可选参考图片/视频/音频启动后台生成；图片或视频最多 1 个、参考音频最多 6 段；立即返回已开始，用 getGenerationStatus 查询结果、cancelGeneration 停止",
   parameters: z.strictObject({}),
   execute(_args, { signal }) {
     signal?.throwIfAborted();
@@ -374,6 +378,21 @@ nodeTools.register({
   .audioEmpty { display: grid; place-items: center; width: 100%; min-height: 144px; color: var(--el-text-color-placeholder); }
 }
 .promptCard {
+  .audioReference {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+    font-size: 12px;
+    color: var(--el-text-color-secondary);
+
+    .audioReferenceName {
+      max-width: 220px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
   .promptFooter {
     display: flex;
     align-items: center;

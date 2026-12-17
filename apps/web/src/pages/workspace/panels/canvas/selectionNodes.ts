@@ -15,6 +15,16 @@ export function getSelectionRoots(selection: GraphNode[], nodes: GraphNode[]) {
   });
 }
 
+// ACT: 只选中一个分组时，排列的对象是组内子节点，否则打组后按钮会因为"只有一个根节点"而永远不可用。
+export function getArrangeTargets(selection: GraphNode[], nodes: GraphNode[]) {
+  const roots = getSelectionRoots(selection, nodes);
+  if (roots.length === 1 && roots[0]!.type === "canvasGroup") {
+    const children = nodes.filter(node => node.parentNode === roots[0]!.id && !node.hidden);
+    if (children.length >= 2) return children;
+  }
+  return roots;
+}
+
 export function getSelectionTree(selection: GraphNode[], nodes: GraphNode[]) {
   const children = new Map<string, GraphNode[]>();
   for (const node of nodes) {

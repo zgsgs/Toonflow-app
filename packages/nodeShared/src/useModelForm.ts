@@ -1,6 +1,7 @@
 import { computed, watch, type Ref } from "vue";
 import formCreate, { type Rule } from "@form-create/element-ui";
 import { findNodeModel, type NodeMediaModel } from "@toonflow/nodes-scaffold/runtime";
+import { tierOfPixels } from "./imageSizeTiers";
 
 export function useModelForm(data: Ref<{ model: string; other: Record<string, unknown> }>, model: Ref<NodeMediaModel | undefined>) {
   let previousModel = data.value.model;
@@ -33,10 +34,15 @@ export function useImageModelForm(data: Ref<{ model: string; other: Record<strin
   const ratioOptions = computed(() => model.value?.imageRatios?.length ? model.value.imageRatios : ["16:9"]);
   watch(model, choice => {
     if (!choice) return;
-    // ACT: 现有分辨率使用 K 单位；出现其他单位时再统一换算，未知名称排在数值选项之后。
-    if (!sizeOptions.value.includes(data.value.size)) data.value.size = sizeOptions.value.toSorted((left, right) =>
-      (Number.parseFloat(left) || Infinity) - (Number.parseFloat(right) || Infinity)
-    )[0]!;
+    // ACT: 现有分辨率使用 K 单位；老画布里写死的像素值（如 1920x1080）先折算成档位，未知名称再退回最小档。
+    if (!sizeOptions.value.includes(data.value.size)) {
+      const migrated = tierOfPixels(data.value.size);
+      data.value.size = migrated && sizeOptions.value.includes(migrated)
+        ? migrated
+        : sizeOptions.value.toSorted((left, right) =>
+          (Number.parseFloat(left) || Infinity) - (Number.parseFloat(right) || Infinity)
+        )[0]!;
+    }
     if (!ratioOptions.value.includes(data.value.ratio)) data.value.ratio = ratioOptions.value.includes("16:9") ? "16:9" : ratioOptions.value[0]!;
   }, { flush: "sync" });
   return { sizeOptions, ratioOptions };

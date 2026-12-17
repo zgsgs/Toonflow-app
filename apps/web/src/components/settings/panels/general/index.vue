@@ -61,7 +61,7 @@
       <div class="settingHeader">
         <div class="settingInfo">
           <h3 id="canvasCompositingTitle">画布合成优化</h3>
-          <p class="description">优化大量节点时的平移和缩放，可能增加显存占用并导致模糊，立即生效。</p>
+          <p class="description">优化大量节点时的平移和缩放：仅在拖动、缩放过程中启用合成层，松手后自动关闭以保证画面清晰，立即生效。</p>
         </div>
         <el-switch
           :modelValue="generalSettings.canvasCompositingEnabled"

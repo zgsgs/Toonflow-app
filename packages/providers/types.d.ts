@@ -174,6 +174,8 @@ interface VideoRequest extends MediaRequest {
 
 /** 基础音频生成参数；text、prompt 至少提供一项，非空校验与模型能力检查由供应商负责。 */
 type AudioRequest = MediaRequest & {
+  /** 音频创作参考视频；Seed-Audio 1.5 用于视频参考配音与视频翻配，数量由供应商校验。 */
+  videos?: MediaInput[];
   /** 待朗读的文本，用于文本转语音。 */
   text?: string;
   /** 音频创作或语音风格提示词，可与待朗读的 text 分开传入。 */

@@ -511,6 +511,14 @@ export function parseAccountProviderSources(sources: ProviderSources) {
   return { language: checked.data, mediaSource, mediaModels: media.models, mediaToken };
 }
 
+// FORK: 官方账号供应商会把一次返回的多张图用 ffmpeg 拼成 2x2 宫格。
+// 画布需要保留独立候选图（层叠 + hover 选主图），安装时把 imageGrid 改成「多图原样全部返回」。
+function keepImageCandidates(source: string) {
+  const marker = '  const assets = value.map((url) => mediaAsset(url, "image")[0]);';
+  if (!source.includes(marker)) return source;
+  return source.replace(marker, `${marker}\n  return assets; // FORK: 不拼宫格，多张图作为独立候选返回`);
+}
+
 export async function installAccountProvider(sources: ProviderSources, token: string, signal?: AbortSignal) {
   function requireAccount() {
     signal?.throwIfAborted();
@@ -534,7 +542,7 @@ export async function installAccountProvider(sources: ProviderSources, token: st
     if (current && !current.source.startsWith(accountSourcePrefix)) invalid("已存在同名自定义供应商，请先处理文件冲突", 409);
     requireAccount();
     // ACT: 最多 2 MB；同步原子替换使账号校验与提交之间不插入其他设置写入。
-    writeAtomicSync(path, accountSourcePrefix + mediaSource, { exclusive: !current });
+    writeAtomicSync(path, accountSourcePrefix + keepImageCandidates(mediaSource), { exclusive: !current });
     return { provider: language };
   } finally { release(); }
 }

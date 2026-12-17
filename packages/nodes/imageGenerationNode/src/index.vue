@@ -18,7 +18,7 @@
       <el-button :icon="IconSun" :disabled="toolDialog?.busy || generating || deleting || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" text title="调整光线" aria-label="调整光线" @click.stop="openLighting">调整光线</el-button>
       <el-button :icon="IconCameraRotate" :disabled="toolDialog?.busy || generating || deleting || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" text title="更换视角" aria-label="更换视角" @click.stop="openMultiAngle">更换视角</el-button>
       <el-button :icon="IconLayoutGrid" :disabled="toolDialog?.busy || generating || deleting || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl" :loading="gridSplit?.splitting" text title="分格切图" aria-label="分格切图" @click.stop="gridSplit?.open($event)">分格切图</el-button>
-      <mediaHistory mediaType="image" :current="outputFile" :disabled="toolDialog?.busy || generating || deleting || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy" @select="outputs.image = { dataType: 'IMAGE', value: $event }" />
+      <mediaHistory mediaType="image" :current="outputFile" :disabled="toolDialog?.busy || generating || deleting || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy" @select="selectHistory" />
       <el-button :icon="IconTransfer" :loading="uploading" :disabled="toolDialog?.busy || generating || deleting || lighting?.generating || multiAngle?.generating || panorama?.busy" text title="替换图片" aria-label="替换图片" @click.stop="toolMenu?.replaceSource('替换图片')">替换图片</el-button>
       <mediaToolMenu ref="toolMenu" :tools="imageTools" :source="outputFile" sourceKind="image" :importSource="setImageFile" :disabled="toolsDisabled || toolDialog?.busy" @select="openTool($event)" />
     </template>
@@ -42,6 +42,12 @@
       <div v-else class="imageEmpty" role="img" aria-label="暂无生成图片">
         <icon-photo-ai :size="48" stroke="1.25" aria-hidden="true" />
       </div>
+      <candidateStack
+        v-if="candidates.length > 1"
+        :items="candidates"
+        :main="mainCandidate"
+        :disabled="generating || uploading || deleting"
+        @select="selectCandidate" />
     </mediaNodePreview>
     <template v-if="editor?.mode !== 'mark'" #bottom>
       <div v-if="lightingVisible" ref="lightingTarget" />
@@ -53,8 +59,8 @@
           v-model="refList"
           @preview="setReferencePreview"
           @remove="removeReference" />
-        <promptInput v-if="editor?.mode === 'inpaint'" v-model="data.inpaintPromptModel" v-model:text="data.inpaintPrompt" :references="referenceMentions" :materials="materialMentions" :selectMaterial="selectMaterialReference" :selectAsset="selectAssetReference" expandable />
-        <promptInput v-else v-model="data.promptModel" v-model:text="data.prompt" :references="referenceMentions" :materials="materialMentions" :selectMaterial="selectMaterialReference" :selectAsset="selectAssetReference" expandable />
+        <promptInput v-if="editor?.mode === 'inpaint'" v-model="data.inpaintPromptModel" v-model:text="data.inpaintPrompt" :references="referenceMentions" :materials="materialMentions" :selectMaterial="selectMaterialReference" :selectAsset="selectAssetReference" :resolveCodes="resolveAssetCodes" expandable />
+        <promptInput v-else v-model="data.promptModel" v-model:text="data.prompt" :references="referenceMentions" :materials="materialMentions" :selectMaterial="selectMaterialReference" :selectAsset="selectAssetReference" :resolveCodes="resolveAssetCodes" expandable />
         <div class="promptFooter">
           <modelSelect
             v-if="editor?.mode !== 'inpaint'"
@@ -149,6 +155,8 @@ import imageLighting from "@toonflow/node-image/imageLighting";
 import imagePanorama from "@toonflow/node-image/imagePanorama";
 import imageMultiAngle from "@toonflow/node-image/imageMultiAngle";
 import imageGenerationSettings from "@toonflow/node-shared/imageGenerationSettings";
+import candidateStack from "@toonflow/node-shared/candidateStack";
+import { useMediaCandidates } from "@toonflow/node-shared/useMediaCandidates";
 
 defineOptions({
   inheritAttrs: false,
@@ -163,7 +171,7 @@ const { id, node, nodeProps, nodeEvent, outputs, files, ai, updateNodeInternals 
   onModelsChanged: () => void refreshProviderModels(),
 });
 type PromptModel = NonNullable<InstanceType<typeof promptInput>["$props"]["modelValue"]>;
-const data = computed(() => node.data as { prompt: string; promptModel: PromptModel; inpaintPrompt: string; inpaintPromptModel: PromptModel; model: string; size: string; ratio: string; other: Record<string, unknown>; inpaint?: ImageInpaint });
+const data = computed(() => node.data as { prompt: string; promptModel: PromptModel; inpaintPrompt: string; inpaintPromptModel: PromptModel; model: string; size: string; ratio: string; other: Record<string, unknown>; inpaint?: ImageInpaint; candidates?: { url: string; mimeType: string }[]; mainCandidate?: number });
 data.value.prompt ??= "";
 data.value.promptModel ??= [];
 data.value.inpaintPrompt ??= "";
@@ -172,7 +180,9 @@ data.value.model ??= "";
 data.value.size ??= "";
 data.value.ratio ??= "16:9";
 data.value.other ??= {};
-const { refList, referenceMentions, materialMentions, selectMaterialReference, selectAssetReference, setReferencePreview, removeReference } = useNodeReferences();
+// ACT: 一次生成回多张候选时全部留在节点里，画布只接当前主图；历史版本交给节点历史记录。
+const { candidates, main: mainCandidate, apply: applyCandidates, select: pickCandidate, clear: clearCandidates } = useMediaCandidates(data);
+const { refList, referenceMentions, materialMentions, selectMaterialReference, selectAssetReference, resolveAssetCodes, setReferencePreview, removeReference } = useNodeReferences();
 const models = shallowRef<NodeMediaModel[]>([]);
 const modelsLoading = ref(false);
 const uploading = ref(false);
@@ -302,6 +312,7 @@ async function setImageFile(file: File, canCommit?: () => boolean): Promise<stri
       return;
     }
     // ACT: 保留历史输出文件，避免破坏撤销记录和复制节点的引用。
+    clearCandidates();
     outputs.value.image = { dataType: "IMAGE", value: { url, mimeType } };
     return url;
   } catch (error) {
@@ -372,18 +383,34 @@ async function startGeneration() {
   generationController = controller;
   // ACT: 工具立即返回；任务身份先保存，卸载只停止等待，重新打开后复查。
   generation = generationState.run(async directory => {
-    const [result] = inpaintData
+    const results = inpaintData
       ? await generateInpaint({ ...JSON.parse(JSON.stringify(input)), directory }, inpaintData, controller.signal)
       : await generationState.generate("image", { ...input, directory }, controller.signal);
     controller.signal.throwIfAborted();
-    if (!result) throw new Error("供应商未返回图片");
-    outputs.value.image = { dataType: "IMAGE", value: { url: result.path, mimeType: result.mimeType } };
+    const produced = results.filter(item => item.mediaType === "image").map(item => ({ url: item.path, mimeType: item.mimeType }));
+    const main = applyCandidates(produced);
+    if (!main) throw new Error("供应商未返回图片");
+    outputs.value.image = { dataType: "IMAGE", value: main };
   })
     .catch((error) => showNodeError(error, "图片生成失败"))
     .finally(() => {
       generationController = undefined;
     });
   return { status: "generating" };
+}
+
+function selectHistory(value: { url: string; mimeType: string }) {
+  // ACT: 从历史里回到旧图时，若它正好是当前候选组里的某张，就把主图标记同步过去。
+  const index = candidates.value.findIndex(item => item.url === value.url);
+  if (index >= 0) return selectCandidate(index);
+  clearCandidates();
+  outputs.value.image = { dataType: "IMAGE", value };
+}
+
+function selectCandidate(index: number) {
+  if (generating.value) return;
+  const picked = pickCandidate(index);
+  if (picked) outputs.value.image = { dataType: "IMAGE", value: picked };
 }
 
 nodeEvent.on("save", (reason) => {

@@ -2,7 +2,7 @@
   <div
     ref="canvasElement"
     class="canvas"
-    :class="{ canvasUnselected: !canvasId, edgesHidden: !showEdges, handMode, movingSelectionViewport, selectionLinkVisible, multiSelectionMode: flow.multiSelectionActive.value, compositingEnabled: generalSettings.canvasCompositingEnabled }"
+    :class="{ canvasUnselected: !canvasId, edgesHidden: !showEdges, handMode, movingSelectionViewport, selectionLinkVisible, multiSelectionMode: flow.multiSelectionActive.value, compositingEnabled: generalSettings.canvasCompositingEnabled && compositingActive }"
     :style="{ '--canvasEdgeColor': generalSettings.canvasEdgeColorMode === 'custom' ? generalSettings.canvasEdgeColor : 'var(--el-color-primary)' }"
     @dblclick="openNodeMenu"
     @wheel.capture="zoomCanvas"
@@ -936,7 +936,19 @@ watch(
 onScopeDispose(() => elementSaveWatchers.forEach((stop) => stop()));
 const movingSelectionViewport = ref(false);
 const resumeEdgeAnimations = debounce(() => { movingSelectionViewport.value = false; }, 150);
+// ACT: 合成层只用于平移缩放的瞬时提帧；静止后撤掉 will-change，浏览器才会按当前缩放重新栅格化，
+// 否则整块画布被当作一张位图放大，文字和图标会一直发虚（原设置说明里的“导致模糊”就是这个）。
+const compositingActive = ref(false);
+let compositingIdle: number | undefined;
+function markCompositingActivity() {
+  if (!generalSettings.value.canvasCompositingEnabled) return;
+  compositingActive.value = true;
+  window.clearTimeout(compositingIdle);
+  compositingIdle = window.setTimeout(() => { compositingActive.value = false; }, 180);
+}
+
 watch(() => [viewport.value.x, viewport.value.y, viewport.value.zoom], () => {
+  markCompositingActivity();
   scheduleCanvasSave();
   if (flow.getSelectedNodes.value.length > 1) {
     movingSelectionViewport.value = true;
@@ -944,6 +956,7 @@ watch(() => [viewport.value.x, viewport.value.y, viewport.value.zoom], () => {
   }
 }, { flush: "post" });
 onScopeDispose(resumeEdgeAnimations.cancel);
+onScopeDispose(() => window.clearTimeout(compositingIdle));
 
 watch(
   [() => project.value?.directory, canvasId],

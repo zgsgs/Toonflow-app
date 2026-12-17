@@ -59,6 +59,7 @@
         text
         :icon="action.icon"
         :disabled="!canArrangeSelection"
+        :title="arrangeScope"
         @click="operate(action.mode)">{{ action.label }}</el-button>
       <span class="toolbarDivider" aria-hidden="true" />
       <el-button text :icon="IconCopyPlus" :disabled="busy || disabled" @click="operate('duplicate')">创建副本</el-button>
@@ -78,7 +79,7 @@ import {
   IconLayoutGrid, IconLayoutColumns, IconLayoutRows,
 } from "@tabler/icons-vue";
 import { useNodeEvent } from "@toonflow/nodes-scaffold/nodeEvent";
-import { finishGroupDrag, getSelectionRoots, getSelectionTree } from "../selectionNodes";
+import { finishGroupDrag, getArrangeTargets, getSelectionRoots, getSelectionTree } from "../selectionNodes";
 import { arrangeSelection, type ArrangeSelectionMode } from "../arrangeSelection";
 import { remapNodeReferences } from "../canvasFiles";
 
@@ -111,8 +112,14 @@ const layoutActions = [
   { mode: "grid", label: "宫格排列", icon: IconLayoutGrid },
 ] as const;
 const selectionRoots = computed(() => getSelectionRoots(flow.getSelectedNodes.value, flow.getNodes.value));
-const canArrangeSelection = computed(() => !busy.value && !props.disabled && selectionRoots.value.length > 1
-  && selectionRoots.value.every(node => node.draggable !== false
+const arrangeTargets = computed(() => getArrangeTargets(flow.getSelectedNodes.value, flow.getNodes.value));
+const arrangeScope = computed(() => {
+  const selected = flow.getSelectedNodes.value;
+  const insideGroup = selected.length === 1 && selected[0]?.type === "canvasGroup" && arrangeTargets.value.length > 1;
+  return insideGroup ? "排列组内节点（按组内布局重排）" : "排列选中节点";
+});
+const canArrangeSelection = computed(() => !busy.value && !props.disabled && arrangeTargets.value.length > 1
+  && arrangeTargets.value.every(node => node.draggable !== false
     && Number.isFinite(node.dimensions.width) && node.dimensions.width > 0
     && Number.isFinite(node.dimensions.height) && node.dimensions.height > 0));
 const selectedGroups = computed(() => flow.getSelectedNodes.value.filter(node => node.type === "canvasGroup"));

@@ -8,9 +8,25 @@
       </el-button>
     </template>
     <div class="generationSettings nodrag nopan nowheel" @pointerdown.stop @mousedown.stop @dblclick.stop @keydown.stop @wheel.stop>
-      <div class="sectionLabel">分辨率</div>
+      <div class="sectionLabel">
+        分辨率
+        <el-tooltip placement="top" :show-after="120" :hide-after="0" popper-class="sizeTierTip">
+          <template #content>
+            <div class="sizeTierHelp">
+              <div v-for="item in sizes" :key="item" class="sizeTierRow">
+                <span class="sizeTierName">{{ item }}</span>
+                <span class="sizeTierPixels">{{ pixelsText(item) }}</span>
+              </div>
+              <div class="sizeTierNote">档位按比例换算宽高；实际像素以出图为准</div>
+            </div>
+          </template>
+          <span class="helpIcon" tabindex="0" role="img" aria-label="分辨率档位对应的像素尺寸">
+            <component :is="IconHelpCircle" :size="13" />
+          </span>
+        </el-tooltip>
+      </div>
       <el-radio-group v-model="size" class="sizeOptions" :disabled="disabled" aria-label="图片分辨率">
-        <el-radio-button v-for="item in sizes" :key="item" :value="item">{{ item }}</el-radio-button>
+        <el-radio-button v-for="item in sizes" :key="item" :value="item" :title="pixelsText(item)">{{ item }}</el-radio-button>
       </el-radio-group>
       <div class="sectionLabel">比例</div>
       <div class="ratioOptions" role="group" aria-label="图片比例">
@@ -35,16 +51,23 @@
 
 <script setup lang="ts">
 import { ref } from "vue";
-import { ElButton, ElPopover, ElRadioGroup, ElRadioButton } from "element-plus";
-import { IconChevronDown, IconChevronUp } from "@tabler/icons-vue";
+import { ElButton, ElPopover, ElRadioGroup, ElRadioButton, ElTooltip } from "element-plus";
+import { IconChevronDown, IconChevronUp, IconHelpCircle } from "@tabler/icons-vue";
 import type { NodeMediaModel } from "@toonflow/nodes-scaffold/runtime";
+import { isSizeTier, tierPixels } from "../imageSizeTiers";
 import modelForm from "./modelForm.vue";
 
-defineProps<{ sizes: string[]; ratios: string[]; model?: NodeMediaModel; disabled?: boolean }>();
+const props = defineProps<{ sizes: string[]; ratios: string[]; model?: NodeMediaModel; disabled?: boolean }>();
 const settingsVisible = ref(false);
 const size = defineModel<string>("size", { required: true });
 const ratio = defineModel<string>("ratio", { required: true });
 const other = defineModel<Record<string, unknown>>("other", { required: true });
+
+function pixelsText(value: string) {
+  if (!isSizeTier(value)) return value;
+  const pixels = tierPixels(props.model?.modelId, value, ratio.value);
+  return pixels ? pixels.replace("x", " × ") : `${ratio.value} 比例下的 ${value} 档`;
+}
 
 function ratioStyle(value: string) {
   const [width = 1, height = 1] = value.split(":").map(Number);
@@ -59,6 +82,21 @@ function ratioStyle(value: string) {
   border: 1px solid currentColor;
   border-radius: 2px;
   box-sizing: border-box;
+}
+
+.helpIcon {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 4px;
+  color: var(--el-text-color-placeholder);
+  cursor: help;
+  vertical-align: middle;
+
+  &:hover,
+  &:focus-visible {
+    color: var(--el-text-color-regular);
+    outline: none;
+  }
 }
 
 .settingsButton {
@@ -130,6 +168,39 @@ function ratioStyle(value: string) {
         font-size: 12px;
       }
     }
+  }
+}
+</style>
+
+<style lang="scss">
+.sizeTierTip {
+  .sizeTierHelp {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .sizeTierRow {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .sizeTierName {
+    color: var(--el-text-color-primary);
+    font-weight: 600;
+  }
+
+  .sizeTierPixels {
+    color: var(--el-text-color-regular);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .sizeTierNote {
+    margin-top: 2px;
+    color: var(--el-text-color-placeholder);
   }
 }
 </style>

@@ -1,11 +1,11 @@
 import type { GraphNode, useVueFlow } from "@vue-flow/core";
-import { fitGroupBounds, getSelectionRoots } from "./selectionNodes";
+import { fitGroupBounds, getArrangeTargets } from "./selectionNodes";
 
 export type ArrangeSelectionMode = "horizontal" | "vertical" | "grid";
 
 export function arrangeSelection(flow: ReturnType<typeof useVueFlow>, selection: GraphNode[], mode: ArrangeSelectionMode) {
   const nodes = flow.getNodes.value;
-  const roots = getSelectionRoots(selection, nodes);
+  const roots = getArrangeTargets(selection, nodes);
   if (roots.length < 2) return;
   const byId = new Map(nodes.map(node => [node.id, node]));
   const affected = new Set<GraphNode>();
