@@ -190,6 +190,7 @@ import groupNode from "./components/groupNode.vue";
 import selectionToolbar from "./components/selectionToolbar.vue";
 import nodeSearch from "./components/nodeSearch.vue";
 import { finishGroupDrag, fitGroupBounds, getSelectionTree } from "./selectionNodes";
+import { separateOverlaps } from "./overlapGuard";
 import type { NodeOutput } from "@toonflow/nodes-scaffold/values";
 import { getAssetOutputs, validateConnection, type NodeConnectionFeedback, type NodeHandle } from "@toonflow/nodes-scaffold/connection";
 import { acceptsMediaFile, getMediaMimeType } from "@toonflow/node-shared/mediaTypes";
@@ -289,11 +290,17 @@ flow.onNodeDragStart(({ event, nodes }) => {
   }
 });
 flow.onNodeDrag(() => dragCopy?.update());
-flow.onNodeDragStop(({ nodes }) => {
+flow.onNodeDragStop(({ nodes, event }) => {
   const copy = dragCopy;
   dragCopy = undefined;
   if (copy) copy.finish();
-  else finishGroupDrag(flow.getNodes.value, nodes.filter(mediaResults.isPersistent));
+  else finishGroupDrag(flow.getNodes.value, nodes.filter(mediaResults.isPersistent), { adopt: Boolean(event?.altKey) });
+  // ACT: 松手后若与邻居压在一块，按「穿透最浅的轴」把刚拖动的节点推开，保证画布上永远不堆叠。
+  // ACT: 位置要等一帧才写回节点对象，所以先在下一帧再判定重叠，否则量到的是拖动前的位置。
+  void nextTick()
+    .then(() => new Promise<void>(resolve => globalThis.requestAnimationFrame(() => resolve())))
+    .then(() => separateOverlaps(flow, nodes.map(node => node.id)))
+    .catch(() => {});
 });
 const canvasHistory = useCanvasHistory(flow, mediaResults.isPersistent, () =>
   project.value?.directory && canvasId.value ? JSON.stringify([project.value.directory, canvasId.value]) : ""

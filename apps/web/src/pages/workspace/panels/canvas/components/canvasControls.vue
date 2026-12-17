@@ -35,15 +35,15 @@
                 <icon-columns :size="18" />
               </el-button>
             </el-tooltip>
-            <el-tooltip :showArrow="false" :content="autoPlace ? '自动避让已开启：新建节点自动找空位' : '自动避让已关闭：新建节点按原位摆放'" placement="top" :hideAfter="0" :enterable="false" :triggerKeys="[]">
+            <el-tooltip :showArrow="false" :content="autoPlace ? '防堆叠已开启：拖动节点自动错开' : '防堆叠已关闭：拖动可自由重叠'" placement="top" :hideAfter="0" :enterable="false" :triggerKeys="[]">
               <el-button
                 class="toolButton"
                 text
                 :type="autoPlace ? 'primary' : 'default'"
                 :aria-pressed="autoPlace"
-                aria-label="自动避让"
+                aria-label="防堆叠"
                 @click="autoPlace = !autoPlace">
-                <icon-arrows-move :size="18" />
+                <icon-box-margin :size="18" />
               </el-button>
             </el-tooltip>
             <el-tooltip :showArrow="false" :content="showMap ? '隐藏地图' : '显示地图'" placement="top" :hideAfter="0" :enterable="false" :triggerKeys="[]">
@@ -142,14 +142,14 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { Panel, useVueFlow, type XYPosition } from "@vue-flow/core";
 import { MiniMap } from "@vue-flow/minimap";
-import { IconMap, IconMagnet, IconFocusCentered, IconColumns, IconArrowsMove } from "@tabler/icons-vue";
+import { IconMap, IconMagnet, IconFocusCentered, IconColumns, IconBoxMargin } from "@tabler/icons-vue";
 import { ElMessage } from "element-plus";
 import canvasToolButtons, { type CanvasPointerTool } from "@/pages/workspace/components/canvasToolButtons.vue";
 import { generalSettings } from "@/stores/settings";
 import { canvasLayouts } from "@/lib/canvasLayouts";
 import { arrangeCanvas } from "../arrangeCanvas";
 import { arrangeCanvasByZones } from "../arrangeZones";
-import { autoPlaceEnabled, setAutoPlaceEnabled } from "../autoPlace";
+import { overlapGuardEnabled, setOverlapGuardEnabled } from "../overlapGuard";
 
 const props = defineProps<{
   active: boolean;
@@ -172,8 +172,8 @@ const zoomPercent = computed(() => Math.round(viewport.value.zoom * 100));
 const layoutSnapshot = ref<{ id: string; position: XYPosition }[]>();
 const undoPopoverVisible = ref(false);
 const arranging = ref(false);
-const autoPlace = ref(autoPlaceEnabled());
-watch(autoPlace, value => setAutoPlaceEnabled(value));
+const autoPlace = ref(overlapGuardEnabled());
+watch(autoPlace, value => setOverlapGuardEnabled(value));
 let arrangeController: AbortController | undefined;
 const canArrange = computed(() => {
   const nodes = getNodes.value.filter((node) => !node.parentNode);

@@ -12,7 +12,6 @@ import { openPluginUploadKey } from "@/components/settings/panels/pluginMarket/m
 import { useWorkspaceStore } from "@/stores/workspace";
 import { agentNodeToolPermissions } from "@/stores/settings";
 import { arrangeCanvas } from "./arrangeCanvas";
-import { autoPlaceEnabled, findFreeSpot } from "./autoPlace";
 import { canvasEdgeSummary, canvasNodeSummary, createCanvasQueries, isCanvasRead } from "./canvasQueries";
 
 export function useCanvasTools(options: {
@@ -231,9 +230,8 @@ export function useCanvasTools(options: {
         const type = options.availableNodes.value.find(node => node.type === args.type);
         if (!type) throw new Error("节点类型未启用或尚未加载，请先查询 getCanvas");
         const id = crypto.randomUUID();
-        // ACT: Agent 建节点默认避让，别压在已有节点上；关掉自动避让后按请求位置落。
-        const preferred = nodePosition(args.position);
-        const position = autoPlaceEnabled() ? findFreeSpot(flow, preferred) : preferred;
+        // ACT: 新建节点落在调用方指定的位置，不再自动挪位；防堆叠只在手动拖拽结束时介入。
+        const position = nodePosition(args.position);
         flow.addNodes({ id, type: type.type, position, data: { label: args.label ?? type.label } });
         await nextTick();
         signal.throwIfAborted();

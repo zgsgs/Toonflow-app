@@ -1,73 +1,80 @@
 import { nextTick } from "vue";
+import type { GraphNode } from "@vue-flow/core";
 import type { useVueFlow } from "@vue-flow/core";
 import { graphlib, layout } from "@dagrejs/dagre";
 import { fitGroupBounds, getSelectionTree } from "./selectionNodes";
 
 /** 资产区与生产区之间的分隔带宽度（画布单位），够连线穿过又不显得挤。 */
 const ZONE_GAP = 600;
-/** 资产单元之间的竖向间距。 */
+/** 资产单元之间的列间距。 */
 const UNIT_GAP = 140;
+/** 等素材量出尺寸的最长等待轮数（每轮一帧）。 */
+const SETTLE_ROUNDS = 30;
 
 type Flow = ReturnType<typeof useVueFlow>;
-type Snapshot = { id: string; position: { x: number; y: number } }[];
+type Snapshot = { id: string; position: { x: number; y: number } };
+type Unit = { root: GraphNode; children: GraphNode[]; width: number; height: number };
+
+/** 等图片/音频节点量出真实尺寸：尺寸全为 0 或还在跳变时继续等，最多 SETTLE_ROUNDS 帧。 */
+async function settleMeasurements(flow: Flow, getNodes: () => GraphNode[], signal?: AbortSignal) {
+  let previous = "";
+  for (let round = 0; round < SETTLE_ROUNDS; round += 1) {
+    signal?.throwIfAborted();
+    flow.updateNodeInternals(getNodes().map(node => node.id));
+    await nextTick();
+    await new Promise<void>(resolve => globalThis.requestAnimationFrame(() => resolve()));
+    const signature = getNodes().map(node => `${Math.round(node.dimensions.width)}x${Math.round(node.dimensions.height)}`).join("|");
+    const ready = getNodes().every(node => node.dimensions.width > 0 && node.dimensions.height > 0);
+    if (ready && signature === previous) return;
+    previous = signature;
+  }
+}
+
+function measure(roots: GraphNode[], allNodes: GraphNode[]): Unit[] {
+  return roots.map(root => {
+    const children = allNodes.filter(node => node.parentNode === root.id);
+    // ACT: 分组框偶尔小于子节点（子节点尺寸未测到时 fitGroupBounds 会跳过），这里按两者取大，保证不会压到邻居。
+    const extents = children.filter(child => child.dimensions.width > 0 && child.dimensions.height > 0)
+      .map(child => ({ right: child.position.x + child.dimensions.width, bottom: child.position.y + child.dimensions.height }));
+    return {
+      root,
+      children,
+      width: Math.max(root.dimensions.width, ...extents.map(extent => extent.right), 0),
+      height: Math.max(root.dimensions.height, ...extents.map(extent => extent.bottom), 0),
+    };
+  });
+}
 
 /**
- * 分区整理：把「资产」放左区、把「生产流程」放右区，中间留一条分隔带。
+ * 分区整理：资产按「一类分组一列」排在左区，生产流程排在右区，中间留一条分隔带。
  *
- * 判定规则：生成类节点（type 含 Generation）或任何有上游输入的节点算生产；其余展示型节点算资产。
- * 分组框整体移动，组内节点保持现有相对位置（Vue Flow 里子节点坐标相对父节点）。
+ * ACT: 判定规则——生成类节点（type 含 Generation）或任何有上游输入的节点算生产，其余展示型节点算资产。
+ * ACT: 整理会分两阶段收尾：图片/音频加载前后尺寸不同，加载完成后再按新尺寸重排一次，避免框变大后压住邻居。
  */
 export async function arrangeCanvasByZones(flow: Flow, signal?: AbortSignal, getNodes = () => flow.getNodes.value) {
   signal?.throwIfAborted();
-  await nextTick();
-  flow.updateNodeInternals(getNodes().map(node => node.id));
-  await nextTick();
-  signal?.throwIfAborted();
+  await settleMeasurements(flow, getNodes, signal);
 
   const allNodes = getNodes();
-  const snapshot: Snapshot = allNodes.map(node => ({ id: node.id, position: { ...node.position } }));
+  const snapshot: Snapshot[] = allNodes.map(node => ({ id: node.id, position: { ...node.position } }));
   if (!allNodes.length) return { snapshot, viewport: { ...flow.viewport.value }, arrangedNodeIds: [] as string[] };
 
-  // ACT: 分列前先把每个分组框贴合到实际内容。框比内容大就会把邻居推远、框比内容小就会盖住邻居，
-  // ACT: 贴合后按框打包才能真正做到互不遮挡（含嵌套分组，从最内层往外逐层贴合）。
-  fitGroupBounds(allNodes, new Set(allNodes.filter(node => node.type === "canvasGroup")));
+  const groups = new Set(allNodes.filter(node => node.type === "canvasGroup"));
+  fitGroupBounds(allNodes, groups, { shrink: false });
   await nextTick();
-  flow.updateNodeInternals(allNodes.map(node => node.id));
-  await nextTick();
-  signal?.throwIfAborted();
 
   const roots = allNodes.filter(node => !node.parentNode);
-  const units = roots.map(root => {
-    const children = allNodes.filter(node => node.parentNode === root.id);
-    // ACT: 分组框偶尔仍小于子节点（子节点尺寸未测到时 fitGroupBounds 会跳过），这里按两者取大，保证不会压到邻居。
-    const extents = children.filter(child => child.dimensions.width > 0 && child.dimensions.height > 0)
-      .map(child => ({ right: child.position.x + child.dimensions.width, bottom: child.position.y + child.dimensions.height }));
-    const width = Math.max(root.dimensions.width, ...extents.map(extent => extent.right));
-    const height = Math.max(root.dimensions.height, ...extents.map(extent => extent.bottom));
-    return { root, children, width, height };
-  });
-
   const incoming = new Set(flow.getEdges.value.map(edge => `${edge.target}`));
-  const producedRootIds = new Set<string>();
   const rootOf = new Map<string, string>();
   for (const node of getSelectionTree(allNodes, allNodes)) {
     const rootId = node.parentNode ? rootOf.get(node.parentNode) : node.id;
     if (rootId) rootOf.set(node.id, rootId);
   }
+  const isProduced = (node: GraphNode) => /generation/i.test(String(node.type ?? "")) || incoming.has(node.id);
 
-  const isProduced = (id: string) => {
-    const node = allNodes.find(item => item.id === id);
-    if (!node) return false;
-    const type = String(node.type ?? "");
-    if (/generation/i.test(type)) return true;
-    return incoming.has(id);
-  };
-
-  for (const unit of units) {
-    const members = [unit.root.id, ...unit.children.map(child => child.id)];
-    if (members.some(isProduced)) producedRootIds.add(unit.root.id);
-  }
-
+  const units = measure(roots, allNodes);
+  const producedRootIds = new Set(units.filter(unit =>
+    [unit.root, ...unit.children].some(isProduced)).map(unit => unit.root.id));
   const assets = units.filter(unit => !producedRootIds.has(unit.root.id));
   const produced = units.filter(unit => producedRootIds.has(unit.root.id));
   if (!assets.length || !produced.length) {
@@ -79,55 +86,59 @@ export async function arrangeCanvasByZones(flow: Flow, signal?: AbortSignal, get
     y: Math.min(...roots.map(node => node.position.y)),
   };
 
-  // ACT: 左区一类资产一列：每个素材分组单独占一列，不管它多高多短都不与其他分组拼列，列宽按该组最宽者取。
-  // ACT: 有内容的分组按当前上下顺序从左到右排，空分组排在最后，避免空框把真资产挤到后面。
-  const hasContent = (unit: typeof assets[number]) => unit.children.length > 0;
+  // ACT: 资产列顺序一次定死：有内容的按当前上下顺序，空分组排最后；后续重排沿用这个顺序，列不会自己换位。
+  const hasContent = (unit: Unit) => unit.children.length > 0;
   const filled = assets.filter(hasContent).sort((left, right) => left.root.position.y - right.root.position.y);
   const empty = assets.filter(unit => !hasContent(unit)).sort((left, right) => right.height - left.height);
-  const assetSorted = [...filled, ...empty];
-  const positions: Snapshot = [];
-  let columnX = origin.x;
-  for (const unit of assetSorted) {
-    positions.push({ id: unit.root.id, position: { x: columnX, y: origin.y } });
-    columnX += unit.width + UNIT_GAP;
-  }
-  const assetColumnWidth = columnX - UNIT_GAP - origin.x;
+  const assetOrder = [...filled, ...empty].map(unit => unit.root.id);
 
-  // ACT: 右区按连通关系重新做一次从左到右的流程排布，只算生产单元。
+  // ACT: 生产区的位置一次算好（dagre 从左到右），后续只整体右移，保持流程图形状不变。
   const graph = new graphlib.Graph();
-  const nodeGap = 96;
-  const rankGap = 200;
-  graph.setGraph({ rankdir: "LR", rankalign: "top", nodesep: nodeGap, ranksep: rankGap, edgesep: 32 });
+  graph.setGraph({ rankdir: "LR", rankalign: "top", nodesep: 96, ranksep: 200, edgesep: 32 });
   graph.setDefaultEdgeLabel(() => ({}));
   const producedIds = new Set(produced.map(unit => unit.root.id));
-  for (const unit of produced) {
-    graph.setNode(unit.root.id, { width: unit.width, height: unit.height });
-  }
-  flow.getEdges.value.forEach(edge => {
+  for (const unit of produced) graph.setNode(unit.root.id, { width: unit.width, height: unit.height });
+  for (const edge of flow.getEdges.value) {
     const source = rootOf.get(edge.source) ?? edge.source;
     const target = rootOf.get(edge.target) ?? edge.target;
     if (source !== target && producedIds.has(source) && producedIds.has(target)) graph.setEdge(source, target);
-  });
+  }
   layout(graph);
-
-  const rightOrigin = origin.x + assetColumnWidth + ZONE_GAP;
-  for (const unit of produced) {
+  const producedOffsets = produced.flatMap(unit => {
     const node = graph.node(unit.root.id);
-    if (!node) continue;
-    positions.push({
-      id: unit.root.id,
-      position: { x: rightOrigin + node.x - node.width / 2, y: origin.y + node.y - node.height / 2 },
-    });
+    return node ? [{ id: unit.root.id, x: node.x - node.width / 2, y: node.y - node.height / 2, width: unit.width }] : [];
+  });
+
+  /**
+   * 按当前尺寸重新分列。
+   * 资产列：一类一组、从左到右按 assetOrder；生产区：接在资产区右边界 + ZONE_GAP 之后。
+   */
+  async function pack(withView: boolean) {
+    const current = measure(getNodes().filter(node => !node.parentNode), getNodes());
+    const byId = new Map(current.map(unit => [unit.root.id, unit]));
+    const ordered = assetOrder.map(id => byId.get(id)).filter((unit): unit is Unit => Boolean(unit));
+    let columnX = origin.x;
+    for (const unit of ordered) {
+      flow.updateNode(unit.root.id, { position: { x: columnX, y: origin.y } });
+      columnX += unit.width + UNIT_GAP;
+    }
+    const rightOrigin = columnX - UNIT_GAP + ZONE_GAP;
+    for (const offset of producedOffsets) flow.updateNode(offset.id, { position: { x: rightOrigin + offset.x, y: origin.y + offset.y } });
+    await nextTick();
+    if (withView) await flow.fitView({ duration: 0, nodes: getNodes().map(node => node.id) });
   }
 
-  positions.forEach(({ id, position }) => {
-    if (!Number.isFinite(position.x) || !Number.isFinite(position.y)) throw new Error(`节点 ${id} 的排列位置无效`);
-    flow.updateNode(id, { position });
-  });
-  await nextTick();
+  await pack(true);
   signal?.throwIfAborted();
-  await flow.fitView({ duration: 0, nodes: allNodes.map(node => node.id) });
-  signal?.throwIfAborted();
+
+  // ACT: 素材真正的尺寸要等图片解码完才准，加载完成后再贴合 + 重排两次，列间距按新宽度重算，不会因为框变宽而互相压住。
+  for (const delay of [600, 1800]) {
+    globalThis.setTimeout(() => {
+      if (signal?.aborted) return;
+      fitGroupBounds(getNodes(), groups, { shrink: false });
+      void pack(false);
+    }, delay);
+  }
 
   return { snapshot, viewport: { ...flow.viewport.value }, arrangedNodeIds: roots.map(node => node.id) };
 }
