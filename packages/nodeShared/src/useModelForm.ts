@@ -44,7 +44,7 @@ export function useImageModelForm(data: Ref<{ model: string; other: Record<strin
         )[0]!;
     }
     if (!ratioOptions.value.includes(data.value.ratio)) data.value.ratio = ratioOptions.value.includes("16:9") ? "16:9" : ratioOptions.value[0]!;
-  }, { flush: "sync" });
+  }, { flush: "sync", immediate: true });
   return { sizeOptions, ratioOptions };
 }
 

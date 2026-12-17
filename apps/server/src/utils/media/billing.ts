@@ -142,7 +142,8 @@ export async function getProviderPrice(provider: RuntimeProvider, request: Provi
   const entry = { expires: now + 30000, value: Promise.resolve<ProviderPrice | null>(null) };
   entry.value = (async () => {
     try {
-      const context = queryContext(provider, 8000);
+      // ACT: 中转平台估价偶发 6~8 秒，8 秒会误判超时；放宽到 15 秒，服务端仍受浏览器请求生命周期约束。
+      const context = queryContext(provider, 15000);
       const price = await waitForQuery(Promise.resolve().then(() => provider.getPrice!.call(context, request)), context.signal);
       return price === null ? null : priceSchema.parse(price);
     } catch (error) {
