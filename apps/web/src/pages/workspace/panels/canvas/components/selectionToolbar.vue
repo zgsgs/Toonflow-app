@@ -53,9 +53,17 @@
             @change="changeGroupColor" />
         </div>
       </el-popover>
-      <el-popover v-model:visible="alignMenuVisible" trigger="click" placement="bottom-start" :width="132" :showArrow="false" :disabled="!canArrangeSelection">
+      <el-popover
+        v-model:visible="alignMenuVisible"
+        trigger="hover"
+        placement="bottom-start"
+        :width="132"
+        :show-arrow="false"
+        :show-after="120"
+        :hide-after="160"
+        :disabled="!canArrangeBase">
         <template #reference>
-          <el-button text class="alignButton" :disabled="!canArrangeSelection" :title="`排列与对齐｜${arrangeScope}`" aria-label="排列与对齐">
+          <el-button text class="alignButton" :disabled="!canArrangeBase" :title="`排列与对齐｜${arrangeScope}`" aria-label="排列与对齐">
             <IconLayoutAlignCenter :size="18" />
           </el-button>
         </template>
@@ -76,6 +84,7 @@
               class="alignCell"
               :title="`${action.label}｜${arrangeScope}`"
               :aria-label="action.label"
+              :disabled="busy"
               @click="operate(action.mode)">
               <component :is="action.icon" :size="18" />
             </button>
@@ -100,7 +109,6 @@ import {
   IconLayoutGrid, IconLayoutColumns, IconLayoutRows,
   IconLayoutAlignLeft, IconLayoutAlignCenter, IconLayoutAlignRight,
   IconLayoutAlignTop, IconLayoutAlignMiddle, IconLayoutAlignBottom,
-  IconLayoutDistributeHorizontal, IconLayoutDistributeVertical,
 } from "@tabler/icons-vue";
 import { useNodeEvent } from "@toonflow/nodes-scaffold/nodeEvent";
 import { finishGroupDrag, getArrangeTargets, getSelectionRoots, getSelectionTree } from "../selectionNodes";
@@ -131,7 +139,8 @@ const colors = [
   { label: "棕色", value: "#b7794e" },
   { label: "白色", value: "#e6e6e6" },
 ];
-// ACT: 工具条只留一个「排列与对齐」入口，点开是紧凑浮层：排列三件 / 六向对齐 / 两向分布，一次点击即生效。
+// ACT: 工具条只留一个「排列与对齐」入口，鼠标悬停展开紧凑浮层：排列三件 / 六向对齐。
+// 点一次不收起，可以连着点（先排一行再对齐），鼠标离开浮层才关。
 const layoutRows = [
   [
     { mode: "horizontal", label: "水平排列（等距一行）", icon: IconLayoutColumns },
@@ -148,10 +157,6 @@ const layoutRows = [
     { mode: "alignCenterV", label: "垂直居中", icon: IconLayoutAlignMiddle },
     { mode: "alignBottom", label: "底对齐", icon: IconLayoutAlignBottom },
   ],
-  [
-    { mode: "distributeH", label: "水平等距分布", icon: IconLayoutDistributeHorizontal },
-    { mode: "distributeV", label: "垂直等距分布", icon: IconLayoutDistributeVertical },
-  ],
 ] as const;
 const selectionRoots = computed(() => getSelectionRoots(flow.getSelectedNodes.value, flow.getNodes.value));
 const arrangeTargets = computed(() => getArrangeTargets(flow.getSelectedNodes.value, flow.getNodes.value));
@@ -160,7 +165,9 @@ const arrangeScope = computed(() => {
   const insideGroup = selected.length === 1 && selected[0]?.type === "canvasGroup" && arrangeTargets.value.length > 1;
   return insideGroup ? "排列组内节点（按组内布局重排）" : "排列选中节点";
 });
-const canArrangeSelection = computed(() => !busy.value && !props.disabled && arrangeTargets.value.length > 1
+// ACT: 浮层开关只看「能不能排」（不把 busy 算进去）：正在排的时候不能让浮层自己关掉，
+// 否则悬停展开的面板每点一下就消失。忙碌时只把每个格子置灰。
+const canArrangeBase = computed(() => !props.disabled && arrangeTargets.value.length > 1
   && arrangeTargets.value.every(node => node.draggable !== false
     && Number.isFinite(node.dimensions.width) && node.dimensions.width > 0
     && Number.isFinite(node.dimensions.height) && node.dimensions.height > 0));
@@ -431,7 +438,6 @@ async function operate(command: "duplicate" | "group" | "ungroup" | "mergeGroup"
     if (!signal.aborted) ElMessage.error(error instanceof Error ? error.message : "选区操作失败");
   } finally {
     busy.value = false;
-    alignMenuVisible.value = false;
   }
 }
 
@@ -522,9 +528,14 @@ defineExpose({ operate, startDragCopy, busy });
     color: var(--el-text-color-primary);
     cursor: pointer;
 
-    &:hover {
+    &:hover:not(:disabled) {
       border-color: var(--el-border-color);
       background: var(--el-fill-color-light);
+    }
+
+    &:disabled {
+      opacity: 0.4;
+      cursor: default;
     }
 
     &:focus-visible {
