@@ -352,13 +352,17 @@ flow.onNodeDragStop(({ nodes }) => {
   nodeAlignment.stop();
   const copy = dragCopy;
   dragCopy = undefined;
-  if (copy) copy.finish();
-  else finishGroupDrag(flow.getNodes.value, nodes.filter(mediaResults.isPersistent), { adopt: Boolean(event?.altKey) });
+  if (copy) {
+    copy.finish();
+    return;
+  }
   // ACT: 松手后若与邻居压在一块，按「穿透最浅的轴」把刚拖动的节点推开，保证画布上永远不堆叠。
   // ACT: 位置要等一帧才写回节点对象，所以先在下一帧再判定重叠，否则量到的是拖动前的位置。
+  // ACT: 先错开、再判归属——否则节点被错开挪出分组后，归属还停在旧分组，下次贴合又会把分组撑大。
   void nextTick()
     .then(() => new Promise<void>(resolve => globalThis.requestAnimationFrame(() => resolve())))
     .then(() => separateOverlaps(flow, nodes.map(node => node.id)))
+    .then(() => finishGroupDrag(flow.getNodes.value, nodes.filter(mediaResults.isPersistent), { adopt: Boolean(event?.altKey) }))
     .catch(() => {});
 });
 const canvasHistory = useCanvasHistory(flow, mediaResults.isPersistent, () =>
@@ -1182,8 +1186,9 @@ watch(
             if (!dimensionsChanged || interacting) return;
             dimensionsChanged = false;
             // ACT: 尺寸变化延后到拖动、缩放结束贴合，只调整祖先分组，不改变节点归属。
+            // ACT: 只放大不缩小——图片刚加载时量到的尺寸偏小，跟着缩小会把分组框永久压塌（缩小时机只在归属变化时）。
             const groups = new Set(parents.value.filter(node => node.type === "canvasGroup"));
-            if (groups.size) fitGroupBounds(flow.getNodes.value, groups);
+            if (groups.size) fitGroupBounds(flow.getNodes.value, groups, { shrink: false });
           },
           { flush: "post" },
         );
