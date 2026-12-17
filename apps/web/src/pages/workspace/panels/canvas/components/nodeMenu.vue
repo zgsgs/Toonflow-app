@@ -56,6 +56,16 @@
           <el-dropdown-item command="horizontal" :icon="IconLayoutColumns" :disabled="!canArrangeSelection">水平排列</el-dropdown-item>
           <el-dropdown-item command="vertical" :icon="IconLayoutRows" :disabled="!canArrangeSelection">垂直排列</el-dropdown-item>
           <el-dropdown-item command="grid" :icon="IconLayoutGrid" :disabled="!canArrangeSelection">宫格排列</el-dropdown-item>
+          <el-divider />
+          <el-dropdown-item command="alignLeft" :icon="IconLayoutAlignLeft" :disabled="!canArrangeSelection">左对齐</el-dropdown-item>
+          <el-dropdown-item command="alignCenterH" :icon="IconLayoutAlignCenter" :disabled="!canArrangeSelection">水平居中</el-dropdown-item>
+          <el-dropdown-item command="alignRight" :icon="IconLayoutAlignRight" :disabled="!canArrangeSelection">右对齐</el-dropdown-item>
+          <el-dropdown-item command="alignTop" :icon="IconLayoutAlignTop" :disabled="!canArrangeSelection">顶对齐</el-dropdown-item>
+          <el-dropdown-item command="alignCenterV" :icon="IconLayoutAlignMiddle" :disabled="!canArrangeSelection">垂直居中</el-dropdown-item>
+          <el-dropdown-item command="alignBottom" :icon="IconLayoutAlignBottom" :disabled="!canArrangeSelection">底对齐</el-dropdown-item>
+          <el-divider />
+          <el-dropdown-item command="distributeH" :icon="IconLayoutDistributeHorizontal" :disabled="!canArrangeSelection">水平等距分布</el-dropdown-item>
+          <el-dropdown-item command="distributeV" :icon="IconLayoutDistributeVertical" :disabled="!canArrangeSelection">垂直等距分布</el-dropdown-item>
         </template>
         <template v-else-if="menuLevel === 'actions'">
           <el-dropdown-item command="upload" :icon="IconUpload" :disabled="!uploadFiles">上传</el-dropdown-item>
@@ -102,7 +112,7 @@ import { generalSettings } from "@/stores/settings";
 import { filterNodeMenu, resolveNodeMenu } from "@toonflow/server/nodeMenu";
 import { getSelectionConnections } from "../selectionConnections";
 import { getArrangeTargets, getSelectionRoots, getSelectionTree } from "../selectionNodes";
-import { arrangeSelection } from "../arrangeSelection";
+import { arrangeSelection, type ArrangeSelectionMode } from "../arrangeSelection";
 import {
   IconClipboard,
   IconCopyPlus,
@@ -118,6 +128,14 @@ import {
   IconLayoutColumns,
   IconLayoutRows,
   IconLayoutGrid,
+  IconLayoutAlignLeft,
+  IconLayoutAlignCenter,
+  IconLayoutAlignRight,
+  IconLayoutAlignTop,
+  IconLayoutAlignMiddle,
+  IconLayoutAlignBottom,
+  IconLayoutDistributeHorizontal,
+  IconLayoutDistributeVertical,
 } from "@tabler/icons-vue";
 
 const { remoteNodes = [], disabled = false, pasteNode, uploadFiles, saveSelection, canUndo = false, canRedo = false, selectionBusy = false, batchHistory } = defineProps<{
@@ -345,9 +363,10 @@ async function handleCommand(command: unknown) {
 }
 
 async function runCommand(command: unknown) {
-  if (command === "horizontal" || command === "vertical" || command === "grid") {
+  const arrangeModes = ["horizontal", "vertical", "grid", "alignLeft", "alignCenterH", "alignRight", "alignTop", "alignCenterV", "alignBottom", "distributeH", "distributeV"];
+  if (typeof command === "string" && arrangeModes.includes(command)) {
     if (!canArrangeSelection.value) return;
-    arrangeSelection(flow, selectedNodes.value, command);
+    arrangeSelection(flow, selectedNodes.value, command as ArrangeSelectionMode);
     menu.value?.handleClose();
     return;
   }

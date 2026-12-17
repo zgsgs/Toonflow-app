@@ -53,14 +53,35 @@
             @change="changeGroupColor" />
         </div>
       </el-popover>
-      <el-button
-        v-for="action in layoutActions"
-        :key="action.mode"
-        text
-        :icon="action.icon"
-        :disabled="!canArrangeSelection"
-        :title="arrangeScope"
-        @click="operate(action.mode)">{{ action.label }}</el-button>
+      <el-popover v-model:visible="alignMenuVisible" trigger="click" placement="bottom-start" :width="132" :showArrow="false" :disabled="!canArrangeSelection">
+        <template #reference>
+          <el-button text class="alignButton" :disabled="!canArrangeSelection" :title="`排列与对齐｜${arrangeScope}`" aria-label="排列与对齐">
+            <IconLayoutAlignCenter :size="18" />
+          </el-button>
+        </template>
+        <div
+          class="alignPanel nodrag nopan nowheel"
+          role="group"
+          aria-label="排列与对齐"
+          @pointerdown.stop
+          @mousedown.stop
+          @click.stop
+          @dblclick.stop
+          @keydown.stop>
+          <div v-for="(row, index) in layoutRows" :key="index" class="alignRow">
+            <button
+              v-for="action in row"
+              :key="action.mode"
+              type="button"
+              class="alignCell"
+              :title="`${action.label}｜${arrangeScope}`"
+              :aria-label="action.label"
+              @click="operate(action.mode)">
+              <component :is="action.icon" :size="18" />
+            </button>
+          </div>
+        </div>
+      </el-popover>
       <span class="toolbarDivider" aria-hidden="true" />
       <el-button text :icon="IconCopyPlus" :disabled="busy || disabled" @click="operate('duplicate')">创建副本</el-button>
       <el-button text :icon="IconBoxMultiple" :disabled="busy || disabled" @click="operate('group')">打组</el-button>
@@ -77,6 +98,9 @@ import { ElButton, ElCard, ElColorPicker, ElMessage, ElPopover } from "element-p
 import {
   IconCopyPlus, IconBoxMultiple, IconDeselect, IconTrash,
   IconLayoutGrid, IconLayoutColumns, IconLayoutRows,
+  IconLayoutAlignLeft, IconLayoutAlignCenter, IconLayoutAlignRight,
+  IconLayoutAlignTop, IconLayoutAlignMiddle, IconLayoutAlignBottom,
+  IconLayoutDistributeHorizontal, IconLayoutDistributeVertical,
 } from "@tabler/icons-vue";
 import { useNodeEvent } from "@toonflow/nodes-scaffold/nodeEvent";
 import { finishGroupDrag, getArrangeTargets, getSelectionRoots, getSelectionTree } from "../selectionNodes";
@@ -93,6 +117,7 @@ const emit = defineEmits<{ deleteSelection: [] }>();
 const flow = useVueFlow();
 const busy = ref(false);
 const colorMenuVisible = ref(false);
+const alignMenuVisible = ref(false);
 const colors = [
   { label: "灰色", value: "#808080" },
   { label: "红色", value: "#ef4444" },
@@ -106,10 +131,27 @@ const colors = [
   { label: "棕色", value: "#b7794e" },
   { label: "白色", value: "#e6e6e6" },
 ];
-const layoutActions = [
-  { mode: "horizontal", label: "水平排列", icon: IconLayoutColumns },
-  { mode: "vertical", label: "垂直排列", icon: IconLayoutRows },
-  { mode: "grid", label: "宫格排列", icon: IconLayoutGrid },
+// ACT: 工具条只留一个「排列与对齐」入口，点开是紧凑浮层：排列三件 / 六向对齐 / 两向分布，一次点击即生效。
+const layoutRows = [
+  [
+    { mode: "horizontal", label: "水平排列（等距一行）", icon: IconLayoutColumns },
+    { mode: "vertical", label: "垂直排列（等距一列）", icon: IconLayoutRows },
+    { mode: "grid", label: "宫格排列", icon: IconLayoutGrid },
+  ],
+  [
+    { mode: "alignLeft", label: "左对齐", icon: IconLayoutAlignLeft },
+    { mode: "alignCenterH", label: "水平居中", icon: IconLayoutAlignCenter },
+    { mode: "alignRight", label: "右对齐", icon: IconLayoutAlignRight },
+  ],
+  [
+    { mode: "alignTop", label: "顶对齐", icon: IconLayoutAlignTop },
+    { mode: "alignCenterV", label: "垂直居中", icon: IconLayoutAlignMiddle },
+    { mode: "alignBottom", label: "底对齐", icon: IconLayoutAlignBottom },
+  ],
+  [
+    { mode: "distributeH", label: "水平等距分布", icon: IconLayoutDistributeHorizontal },
+    { mode: "distributeV", label: "垂直等距分布", icon: IconLayoutDistributeVertical },
+  ],
 ] as const;
 const selectionRoots = computed(() => getSelectionRoots(flow.getSelectedNodes.value, flow.getNodes.value));
 const arrangeTargets = computed(() => getArrangeTargets(flow.getSelectedNodes.value, flow.getNodes.value));
@@ -138,7 +180,10 @@ const customColor = computed(() => {
 const visible = computed(() => !props.disabled && !flow.userSelectionActive.value && flow.getSelectedNodes.value.length > 0
   && (flow.nodesSelectionActive.value || hasGroup.value));
 watch(() => visible.value && hasGroup.value, value => {
-  if (!value) colorMenuVisible.value = false;
+  if (!value) {
+    colorMenuVisible.value = false;
+    alignMenuVisible.value = false;
+  }
 });
 const selectionBounds = computed(() => getRectOfNodes(flow.getSelectedNodes.value));
 const toolbarStyle = computed(() => {
@@ -386,6 +431,7 @@ async function operate(command: "duplicate" | "group" | "ungroup" | "mergeGroup"
     if (!signal.aborted) ElMessage.error(error instanceof Error ? error.message : "选区操作失败");
   } finally {
     busy.value = false;
+    alignMenuVisible.value = false;
   }
 }
 
@@ -439,10 +485,51 @@ defineExpose({ operate, startDragCopy, busy });
       }
     }
 
+    .alignButton {
+      width: 28px;
+      padding: 0;
+    }
+
     .toolbarDivider {
       height: 16px;
       margin: 0 4px;
       border-left: 1px solid var(--el-border-color-lighter);
+    }
+  }
+}
+
+.alignPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  .alignRow {
+    display: grid;
+    grid-template-columns: repeat(3, 32px);
+    gap: 4px;
+  }
+
+  .alignCell {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 30px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--el-text-color-primary);
+    cursor: pointer;
+
+    &:hover {
+      border-color: var(--el-border-color);
+      background: var(--el-fill-color-light);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--el-color-primary);
+      outline-offset: 1px;
     }
   }
 }

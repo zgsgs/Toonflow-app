@@ -1,7 +1,10 @@
 import type { GraphNode, useVueFlow } from "@vue-flow/core";
 import { fitGroupBounds, getArrangeTargets } from "./selectionNodes";
 
-export type ArrangeSelectionMode = "horizontal" | "vertical" | "grid";
+export type ArrangeSelectionMode = "horizontal" | "vertical" | "grid"
+  | "alignLeft" | "alignCenterH" | "alignRight"
+  | "alignTop" | "alignCenterV" | "alignBottom"
+  | "distributeH" | "distributeV";
 
 export function arrangeSelection(flow: ReturnType<typeof useVueFlow>, selection: GraphNode[], mode: ArrangeSelectionMode) {
   const nodes = flow.getNodes.value;
@@ -34,6 +37,53 @@ export function arrangeSelection(flow: ReturnType<typeof useVueFlow>, selection:
     if (!Number.isFinite(position.x) || !Number.isFinite(position.y)) throw new Error(`节点 ${node.id} 的位置无效`);
     return { node, position, parentPosition };
   });
+  // ACT: 二维对齐——六个方向只动一个轴，把选中集合的边或中线对齐；分布则两端不动、中间均分间距。
+  if (mode.startsWith("align") || mode.startsWith("distribute")) {
+    const left = Math.min(...items.map(item => item.position.x));
+    const right = Math.max(...items.map(item => item.position.x + item.node.dimensions.width));
+    const top = Math.min(...items.map(item => item.position.y));
+    const bottom = Math.max(...items.map(item => item.position.y + item.node.dimensions.height));
+    const alignX: Record<string, (item: typeof items[number]) => number> = {
+      alignLeft: () => left,
+      alignCenterH: item => (left + right - item.node.dimensions.width) / 2,
+      alignRight: item => right - item.node.dimensions.width,
+    };
+    const alignY: Record<string, (item: typeof items[number]) => number> = {
+      alignTop: () => top,
+      alignCenterV: item => (top + bottom - item.node.dimensions.height) / 2,
+      alignBottom: item => bottom - item.node.dimensions.height,
+    };
+    if (mode in alignX) {
+      const resolve = alignX[mode]!;
+      items.forEach(item => { item.position.x = resolve(item); });
+    } else if (mode in alignY) {
+      const resolve = alignY[mode]!;
+      items.forEach(item => { item.position.y = resolve(item); });
+    }
+    if (mode === "distributeH" || mode === "distributeV") {
+      const vertical = mode === "distributeV";
+      const sorted = [...items].sort((a, b) => vertical
+        ? a.position.y - b.position.y || a.position.x - b.position.x
+        : a.position.x - b.position.x || a.position.y - b.position.y);
+      const sizeOf = (item: typeof items[number]) => vertical ? item.node.dimensions.height : item.node.dimensions.width;
+      const start = Math.min(...sorted.map(item => vertical ? item.position.y : item.position.x));
+      const end = Math.max(...sorted.map(item => (vertical ? item.position.y : item.position.x) + sizeOf(item)));
+      const total = sorted.reduce((sum, item) => sum + sizeOf(item), 0);
+      const gap = (end - start - total) / Math.max(1, sorted.length - 1);
+      let cursor = start;
+      for (const item of sorted) {
+        if (vertical) item.position.y = cursor;
+        else item.position.x = cursor;
+        cursor += sizeOf(item) + gap;
+      }
+    }
+    items.forEach(({ node, position, parentPosition }) => {
+      node.position = { x: position.x - parentPosition.x, y: position.y - parentPosition.y };
+    });
+    fitGroupBounds(nodes, affected);
+    return;
+  }
+
   items.sort((a, b) => mode === "horizontal"
     ? a.position.x - b.position.x || a.position.y - b.position.y
     : a.position.y - b.position.y || a.position.x - b.position.x);
