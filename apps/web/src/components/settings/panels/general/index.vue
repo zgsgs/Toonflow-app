@@ -45,6 +45,30 @@
           @change="(value) => updateGeneralSettings({ agentNotificationsEnabled: value === true })" />
       </div>
     </section>
+    <section class="settingSection" aria-labelledby="agentPanelTitle">
+      <div class="settingHeader">
+        <div class="settingInfo">
+          <h3 id="agentPanelTitle">Agent 面板默认展开</h3>
+          <p class="description">进入工作区时自动展开右侧 Agent 面板。关闭后默认收起，点击工具栏的 Agent 按钮可随时打开。</p>
+        </div>
+        <el-switch
+          :modelValue="generalSettings.agentPanelExpanded"
+          aria-label="Agent 面板默认展开"
+          @change="(value) => updateGeneralSettings({ agentPanelExpanded: value === true })" />
+      </div>
+    </section>
+    <section class="settingSection" aria-labelledby="generationWatermarkTitle">
+      <div class="settingHeader">
+        <div class="settingInfo">
+          <h3 id="generationWatermarkTitle">生成内容带水印</h3>
+          <p class="description">生成图片和视频时附带供应商水印。关闭时请求显式关闭水印，成品更干净；供应商是否支持该参数以各自实现为准。</p>
+        </div>
+        <el-switch
+          :modelValue="generalSettings.generationWatermark"
+          aria-label="生成内容带水印"
+          @change="(value) => updateGeneralSettings({ generationWatermark: value === true })" />
+      </div>
+    </section>
     <section v-if="currentUser?.role !== 'user'" class="settingSection" aria-labelledby="assetFoldersExpandedTitle">
       <div class="settingHeader">
         <div class="settingInfo">

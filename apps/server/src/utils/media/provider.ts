@@ -49,6 +49,23 @@ function invalid(message: string, status = 400): never {
   throw Object.assign(new Error(message), { status });
 }
 
+/** 全局水印默认值：默认关闭，保证成品资产干净。 */
+function watermarkDefault() {
+  const settings = conf.get("settings", {}) as { general?: { generationWatermark?: unknown } } | undefined;
+  return settings?.general?.generationWatermark === true;
+}
+
+/** 节点未显式指定水印时按全局设置补齐；图片走 other.watermark，视频走 watermark 字段。 */
+function withWatermarkDefault<T extends ImageRequest | VideoRequest>(request: T, type: "image" | "video"): T {
+  if (!watermarkDefault()) return request;
+  if (type === "video") {
+    const video = request as VideoRequest;
+    return (video.watermark === undefined ? { ...video, watermark: true } : video) as T;
+  }
+  const image = request as ImageRequest;
+  return (image.other?.watermark === undefined ? { ...image, other: { ...image.other, watermark: true } } : image) as T;
+}
+
 function mediaErrorMessage(value: unknown, config: Record<string, unknown>, depth = 0): string {
   if (depth > 6 || value == null) return "";
   let message = "";
@@ -747,8 +764,8 @@ export async function loadMediaProviderSource(source: string, config: Record<str
         const input = request as ImageRequest | VideoRequest | AudioRequest;
         const prepared = definition.processMedia ? await definition.processMedia.call(context, input) : input;
         // ACT: 预处理沿用原生成类型，在动态分发边界按对应方法收窄请求。
-        if (name === "generateImage") return await generate.call(context, prepared as ImageRequest);
-        if (name === "generateVideo") return await generate.call(context, prepared as VideoRequest);
+        if (name === "generateImage") return await generate.call(context, withWatermarkDefault(prepared as ImageRequest, "image"));
+        if (name === "generateVideo") return await generate.call(context, withWatermarkDefault(prepared as VideoRequest, "video"));
         return await generate.call(context, prepared as AudioRequest);
       }
       catch (error) {

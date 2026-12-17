@@ -81,6 +81,8 @@ export const generalSettings = computed(() => {
   return {
     nodeMenu: normalizeNodeMenu(general.nodeMenu),
     agentNotificationsEnabled: general.agentNotificationsEnabled !== false,
+    agentPanelExpanded: general.agentPanelExpanded === true,
+    generationWatermark: general.generationWatermark === true,
     assetFoldersExpanded: general.assetFoldersExpanded === true,
     canvasLayoutMode: resolveCanvasLayout(general.canvasLayoutMode),
     canvasCompositingEnabled: general.canvasCompositingEnabled === true,
