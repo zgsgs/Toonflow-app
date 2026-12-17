@@ -507,6 +507,41 @@ export async function start(cwd: string, taskId: string, mediaType: "image" | "v
   });
 }
 
+export type TaskPromptRecord = {
+  taskId: string;
+  prompt?: string;
+  providerId?: string;
+  modelId?: string;
+  ratio?: string;
+  size?: string;
+  mediaType?: string;
+  createdAt?: number;
+};
+
+// ACT: 图片/视频/音频节点切换历史时，需要拿回当时用的提示词，按任务记录只读返回。
+export async function prompts(cwd: string, taskIds: string[], owner?: AuthIdentity | null): Promise<TaskPromptRecord[]> {
+  requireOwner(owner);
+  cwd = await realpath(cwd);
+  return Promise.all(taskIds.map(async taskId => {
+    const key = taskPath(cwd, taskId);
+    return locked(key, async () => {
+      const task = await load(cwd, taskId, key, owner);
+      const request = (task?.record.request ?? undefined) as Record<string, unknown> | undefined;
+      const text = (value: unknown) => (typeof value === "string" && value.trim() ? value : undefined);
+      return {
+        taskId,
+        prompt: text(request?.prompt),
+        providerId: text(request?.providerId),
+        modelId: text(request?.modelId),
+        ratio: text(request?.ratio),
+        size: text(request?.size),
+        mediaType: task?.record.mediaType,
+        createdAt: task?.record.createdAt,
+      };
+    });
+  }));
+}
+
 export async function status(cwd: string, taskIds: string[], resume = false, owner?: AuthIdentity | null) {
   requireOwner(owner);
   cwd = await realpath(cwd);

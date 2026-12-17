@@ -1,11 +1,30 @@
 <template>
   <div class="promptInputWrap nodrag nopan nowheel">
+    <el-button
+      class="translateButton"
+      :class="{ hasExpand: expandable }"
+      text
+      circle
+      :loading="translating"
+      :title="langLabel === 'EN' ? '转为英文生成（再点切回中文编辑）' : '切回中文编辑（再点转回英文）'"
+      :aria-label="langLabel === 'EN' ? '转为英文提示词' : '转为中文提示词'"
+      @mousedown.prevent
+      @click.stop="translatePrompt">
+      <span v-if="!translating" class="langLabel">{{ langLabel }}</span>
+    </el-button>
     <el-button v-if="expandable" class="expandButton" :icon="IconMaximize" text circle title="展开编辑提示词" aria-label="展开编辑提示词" @mousedown.prevent @click.stop="expanded = true" />
+    <slot name="actions" />
     <teleport :to="expandedTarget || 'body'" :disabled="!expanded || !expandedTarget">
       <div ref="senderElement" class="promptInput nodrag nopan nowheel" :class="{ expandedInput: expanded }" @keydown.capture="handleMentionKey" @click.capture="previewReference" />
     </teleport>
   </div>
-  <el-dialog v-if="expandable" v-model="expanded" class="promptEditorDialog" title="生成提示词" width="80%" alignCenter appendToBody :closeOnClickModal="false" @opened="sender?.focus('mark')" @close="expanded = false" @closed="sender?.focus('mark')">
+  <el-dialog v-if="expandable" v-model="expanded" class="promptEditorDialog" width="80%" alignCenter appendToBody :closeOnClickModal="false" @opened="sender?.focus('mark')" @close="expanded = false" @closed="sender?.focus('mark')">
+    <template #header>
+      <div class="promptEditorHeader">
+        <span>生成提示词</span>
+        <el-button class="editorTranslate" text :loading="translating" :title="langLabel === 'EN' ? '转为英文生成（再点切回中文编辑）' : '切回中文编辑（再点转回英文）'" @click="translatePrompt">{{ langLabel }}</el-button>
+      </div>
+    </template>
     <div ref="expandedTarget" class="promptExpandedTarget nodrag nopan nowheel" @pointerdown.stop @mousedown.stop @dblclick.stop />
   </el-dialog>
   <el-image-viewer v-if="previewUrl" :urlList="[previewUrl]" teleported @close="previewReferenceId = undefined" />
@@ -65,6 +84,7 @@ const selectingReference = ref(false);
 type MentionCursor = { gridIndex: number; childIndex: number; offset: number; text: string; start: number };
 let mentionCursor: MentionCursor | undefined;
 const previewReferenceId = ref<string>();
+const translating = ref(false);
 const previewUrl = computed(() => {
   const reference = props.references.find(item => item.id === previewReferenceId.value);
   return reference?.previewable === false ? "" : String(reference?.avatar ?? "");
@@ -208,6 +228,89 @@ function referenceHtml(reference: Reference) {
   }
   tag.append(document.createTextNode(reference.label || reference.name));
   return tag.outerHTML;
+}
+
+// ACT: 中英互译时把参考标签、@素材等非文本节点抽成 [[Tn]] 占位，译文只换文字，标签原样复位。
+function tokenize(value: AnyTagProps[][]) {
+  const tags: AnyTagProps[] = [];
+  const plain = value.map(line => line.map(tag => {
+    if (tag.type === "Write") return tag.text;
+    tags.push(tag);
+    return `[[T${tags.length}]]`;
+  }).join("")).join("\n");
+  return { plain, tags };
+}
+
+function rebuild(translated: string, tags: AnyTagProps[]): AnyTagProps[][] {
+  return translated.split(/\r?\n/).map(line => {
+    const parts = line.split(/\[\[T(\d+)\]\]/g);
+    const result: AnyTagProps[] = [];
+    parts.forEach((part, index) => {
+      if (index % 2 === 0) {
+        if (part) result.push({ type: "Write", text: part });
+        return;
+      }
+      const tag = tags[Number(part) - 1];
+      if (tag) result.push(tag);
+    });
+    return result.length ? result : [{ type: "Write", text: "" }];
+  });
+}
+
+// ACT: 中英两份稿各存一份；未改动的稿直接切换，改过的稿才重新翻译，避免来回翻造成语义漂移。
+const pair: { zh?: { text: string; tags: AnyTagProps[] }; en?: { text: string; tags: AnyTagProps[] } } = {};
+let lastApplied = "";
+
+function isChinese(value: string) {
+  const plain = value.replace(/\[\[T\d+\]\]/g, "");
+  const cjk = (plain.match(/[\u4e00-\u9fff]/g) ?? []).length;
+  return cjk > 0 && cjk * 6 >= plain.replace(/\s/g, "").length;
+}
+
+// 按钮显示“点下去会变成哪种语言”：中文稿显示 EN，英文稿显示 中。
+const langLabel = computed(() => (isChinese(getPromptText(model.value)) ? "EN" : "中"));
+
+async function translatePrompt() {
+  if (translating.value) return;
+  const { plain, tags } = tokenize(sender?.getModel() ?? model.value);
+  if (!plain.replace(/\[\[T\d+\]\]/g, "").trim()) {
+    ElMessage.warning("提示词为空，先写点内容再翻译");
+    return;
+  }
+  const current = isChinese(plain) ? "zh" : "en";
+  const other = current === "zh" ? "en" : "zh";
+  // 只有内容被改过（与上次切换/翻译后不同）才作废另一份稿。
+  if (plain !== lastApplied) delete pair[other];
+  pair[current] = { text: plain, tags };
+  const counterpart = pair[other];
+  if (counterpart) {
+    model.value = rebuild(counterpart.text, counterpart.tags);
+    lastApplied = counterpart.text;
+    ElMessage.success(other === "en" ? "已切回英文稿（原文未改，瞬间切回）" : "已切回中文稿（原文未改，瞬间切回）");
+    return;
+  }
+  translating.value = true;
+  try {
+    const response = await fetch("/api/ai/translate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-toonflow-workspace": "1" },
+      body: JSON.stringify({ text: plain, to: other }),
+    });
+    const payload = await response.json() as { code?: number; message?: string; data?: { text?: string } };
+    if (payload.code !== 200) throw new Error(payload.message || "翻译失败");
+    const translated = String(payload.data?.text ?? "").trim();
+    if (!translated) throw new Error("翻译结果为空");
+    const missing = tags.map((_, index) => `[[T${index + 1}]]`).filter(marker => !translated.includes(marker));
+    if (missing.length) throw new Error("译文丢失了参考标记，已保留原文，请重试");
+    pair[other] = { text: translated, tags };
+    model.value = rebuild(translated, tags);
+    lastApplied = translated;
+    ElMessage.success(other === "en" ? "已转为英文（再点切回中文）" : "已转为中文（再点切回英文）");
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? `翻译失败：${error.message}` : "翻译失败");
+  } finally {
+    translating.value = false;
+  }
 }
 
 function normalizeModel(value: AnyTagProps[][]): AnyTagProps[][] {
@@ -508,10 +611,51 @@ function handleMentionKey(event: KeyboardEvent) {
     color: var(--el-text-color-secondary);
   }
 
+  .translateButton {
+    position: absolute;
+    top: 2px;
+    right: 10px;
+    z-index: 11;
+    width: 24px;
+    height: 24px;
+    padding: 4px;
+    color: var(--el-text-color-secondary);
+
+    // ACT: 有展开按钮时，翻译按钮下移一行，和展开按钮同一条竖列，避免挤在同一行。
+    &.hasExpand { top: 30px; }
+
+    &:hover { color: var(--el-color-primary); }
+
+    .langLabel {
+      font-size: 10px;
+      font-weight: 600;
+      line-height: 1;
+      letter-spacing: 0.2px;
+    }
+  }
+
+  // ACT: 右侧只留图标实际占用的宽度（图标 24px + 右边距 10px），不再多留一段空白。
   &:has(.expandButton) .promptInput {
     :deep(.chat-rich-text > [contenteditable]),
-    :deep(.chat-placeholder-wrap) { padding-right: 34px; }
+    :deep(.chat-placeholder-wrap) { padding-right: 40px; }
   }
+
+  &:not(:has(.expandButton)):has(.translateButton) .promptInput {
+    :deep(.chat-rich-text > [contenteditable]),
+    :deep(.chat-placeholder-wrap) { padding-right: 36px; }
+  }
+
+  &:not(:has(.expandButton)):not(:has(.translateButton)) .promptInput {
+    :deep(.chat-rich-text > [contenteditable]),
+    :deep(.chat-placeholder-wrap) { padding-right: 12px; }
+  }
+}
+
+:global(.promptEditorHeader) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 :global(.promptEditorDialog) {

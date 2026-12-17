@@ -42,12 +42,15 @@
       <div v-else class="imageEmpty" role="img" aria-label="暂无生成图片">
         <icon-photo-ai :size="48" stroke="1.25" aria-hidden="true" />
       </div>
-      <candidateStack
+      <stackPill
         v-if="candidates.length > 1"
+        align="right"
+        hint="点击任意一张，设为画布主图"
         :items="candidates"
-        :main="mainCandidate"
+        :activeUrl="outputFile?.url"
         :disabled="generating || uploading || deleting"
         @select="selectCandidate" />
+      <historyPill :current="outputFile" :disabled="deleting" @select="selectHistory" />
     </mediaNodePreview>
     <template v-if="editor?.mode !== 'mark'" #bottom>
       <div v-if="lightingVisible" ref="lightingTarget" />
@@ -60,7 +63,21 @@
           @preview="setReferencePreview"
           @remove="removeReference" />
         <promptInput v-if="editor?.mode === 'inpaint'" v-model="data.inpaintPromptModel" v-model:text="data.inpaintPrompt" :references="referenceMentions" :materials="materialMentions" :selectMaterial="selectMaterialReference" :selectAsset="selectAssetReference" :resolveCodes="resolveAssetCodes" expandable />
-        <promptInput v-else v-model="data.promptModel" v-model:text="data.prompt" :references="referenceMentions" :materials="materialMentions" :selectMaterial="selectMaterialReference" :selectAsset="selectAssetReference" :resolveCodes="resolveAssetCodes" expandable />
+        <promptInput v-else v-model="data.promptModel" v-model:text="data.prompt" :references="referenceMentions" :materials="materialMentions" :selectMaterial="selectMaterialReference" :selectAsset="selectAssetReference" :resolveCodes="resolveAssetCodes" expandable>
+          <!-- ACT: 按需取词，切图不再自动改提示词；无原词时隐藏，已一致时置灰占位不消失。 -->
+          <template v-if="imagePrompt" #actions>
+            <el-button
+              class="promptApplyButton"
+              text
+              circle
+              :icon="IconArrowBackUp"
+              :disabled="!imagePromptApplyable"
+              :title="'应用当前图片的提示词'"
+              :aria-label="'应用这张图的提示词'"
+              @mousedown.prevent
+              @click.stop="applyImagePrompt" />
+          </template>
+        </promptInput>
         <div class="promptFooter">
           <modelSelect
             v-if="editor?.mode !== 'inpaint'"
@@ -129,7 +146,7 @@
 import mediaNodePreview from "@toonflow/node-shared/mediaNodePreview";
 import { computed, nextTick, onMounted, onScopeDispose, ref, shallowRef, watch } from "vue";
 import { ElButton, ElCard, ElOption, ElOptionGroup, ElImageViewer } from "element-plus";
-import { IconCheck, IconPhotoAi, IconSparkles, IconArrowUp, IconPlayerStop, IconTransfer, IconLayoutGrid, IconBrush, IconPencil, IconSun, IconCameraRotate, IconPanoramaHorizontal, IconChevronDown } from "@tabler/icons-vue";
+import { IconCheck, IconPhotoAi, IconSparkles, IconArrowUp, IconPlayerStop, IconTransfer, IconLayoutGrid, IconBrush, IconPencil, IconSun, IconCameraRotate, IconPanoramaHorizontal, IconChevronDown, IconArrowBackUp } from "@tabler/icons-vue";
 import { findNodeModel, getNodeModelIdentity, getNodeModelKey, nodeSkeleton, nodeTools, useNode, useNodeModelMemory, useNodeModelSelection, z, type NodeMediaModel, type NodeImageRequest, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
 import { groupNodeModels } from "@toonflow/node-shared/groupNodeModels";
 import { getMediaMimeType } from "@toonflow/node-shared/mediaTypes";
@@ -142,6 +159,7 @@ import modelSelect from "@toonflow/node-shared/modelSelect";
 import { showNodeError } from "@toonflow/node-shared/showNodeError";
 import { useNodeGeneration } from "@toonflow/node-shared/useNodeGeneration";
 import { useNodeReferences } from "@toonflow/node-shared/useNodeReferences";
+import { useNodePersistence } from "@toonflow/nodes-scaffold/nodeDocument";
 import { getModelFormValues, useImageModelForm } from "@toonflow/node-shared/useModelForm";
 import promptInput from "@toonflow/node-shared/promptInput";
 import referenceItem from "@toonflow/node-shared/referenceItem";
@@ -155,7 +173,8 @@ import imageLighting from "@toonflow/node-image/imageLighting";
 import imagePanorama from "@toonflow/node-image/imagePanorama";
 import imageMultiAngle from "@toonflow/node-image/imageMultiAngle";
 import imageGenerationSettings from "@toonflow/node-shared/imageGenerationSettings";
-import candidateStack from "@toonflow/node-shared/candidateStack";
+import stackPill from "@toonflow/node-shared/stackPill";
+import historyPill from "@toonflow/node-shared/historyPill";
 import { useMediaCandidates } from "@toonflow/node-shared/useMediaCandidates";
 
 defineOptions({
@@ -171,7 +190,7 @@ const { id, node, nodeProps, nodeEvent, outputs, files, ai, updateNodeInternals 
   onModelsChanged: () => void refreshProviderModels(),
 });
 type PromptModel = NonNullable<InstanceType<typeof promptInput>["$props"]["modelValue"]>;
-const data = computed(() => node.data as { prompt: string; promptModel: PromptModel; inpaintPrompt: string; inpaintPromptModel: PromptModel; model: string; size: string; ratio: string; other: Record<string, unknown>; inpaint?: ImageInpaint; candidates?: { url: string; mimeType: string }[]; mainCandidate?: number });
+const data = computed(() => node.data as { prompt: string; promptModel: PromptModel; inpaintPrompt: string; inpaintPromptModel: PromptModel; model: string; size: string; ratio: string; other: Record<string, unknown>; inpaint?: ImageInpaint; candidates?: { url: string; mimeType: string }[]; mainCandidate?: number; mediaTask?: { taskId?: string } | { taskId?: string }[] });
 data.value.prompt ??= "";
 data.value.promptModel ??= [];
 data.value.inpaintPrompt ??= "";
@@ -181,7 +200,8 @@ data.value.size ??= "";
 data.value.ratio ??= "16:9";
 data.value.other ??= {};
 // ACT: 一次生成回多张候选时全部留在节点里，画布只接当前主图；历史版本交给节点历史记录。
-const { candidates, main: mainCandidate, apply: applyCandidates, select: pickCandidate, clear: clearCandidates } = useMediaCandidates(data);
+const { candidates, main: mainCandidate, apply: applyCandidates, hydrate: hydrateCandidates, select: pickCandidate, clear: clearCandidates } = useMediaCandidates(data);
+const getPersistence = useNodePersistence();
 const { refList, referenceMentions, materialMentions, selectMaterialReference, selectAssetReference, resolveAssetCodes, setReferencePreview, removeReference } = useNodeReferences();
 const models = shallowRef<NodeMediaModel[]>([]);
 const modelsLoading = ref(false);
@@ -273,6 +293,20 @@ const previewUrl = files.useFileUrl(
   (error) => showNodeError(error, "图片读取失败")
 );
 const imagePreviewUrl = computed(() => editor.value?.previewSrc || previewUrl.value);
+
+// ACT: 任务也可能由节点工具或 Agent 发起，甚至页面重开后才看到结果；按任务 ID 回读同批多图补成候选。
+async function syncCandidates() {
+  if (disposed || deleting.value || generating.value) return;
+  const tasks = [data.value.mediaTask ?? []].flat();
+  const task = tasks[tasks.length - 1];
+  const directory = getPersistence?.()?.directory;
+  if (!task?.taskId || !directory) return;
+  await hydrateCandidates(directory, task.taskId, outputFile.value?.url);
+}
+
+watch(generating, value => { if (!value) void syncCandidates(); });
+watch(() => outputFile.value?.url, () => { void syncCandidates(); });
+onMounted(() => { void syncCandidates(); });
 
 onMounted(() => {
   window.addEventListener("toonflow:plugin-installed", refreshProviderModels);
@@ -388,6 +422,8 @@ async function startGeneration() {
       : await generationState.generate("image", { ...input, directory }, controller.signal);
     controller.signal.throwIfAborted();
     const produced = results.filter(item => item.mediaType === "image").map(item => ({ url: item.path, mimeType: item.mimeType }));
+    const submittedPrompt = input.prompt;
+    produced.forEach(item => promptCache.set(item.url, submittedPrompt));
     const main = applyCandidates(produced);
     if (!main) throw new Error("供应商未返回图片");
     outputs.value.image = { dataType: "IMAGE", value: main };
@@ -399,18 +435,75 @@ async function startGeneration() {
   return { status: "generating" };
 }
 
+// ACT: 提示词与图片版本绑定。任务记录里存了当时的 prompt，但切图只记录、不自动覆盖输入框，避免打断正在改的稿。
+const promptCache = new Map<string, string | null>();
+
+function taskIdFromImageUrl(url: string) {
+  const name = decodeURIComponent(url.split("/").pop() ?? "");
+  const matched = /^image([0-9a-f]{32})\d*\.[a-z0-9]+$/i.exec(name);
+  if (!matched) return;
+  const hex = matched[1].toLowerCase();
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+function applyPrompt(text: string) {
+  if (!text || data.value.prompt === text) return;
+  data.value.prompt = text;
+  data.value.promptModel = text.split("\n").map(line => [{ type: "Write", text: line }]);
+}
+
+// ACT: 当前图片对应的那批提示词，只做缓存与提示，不主动写进输入框。
+const imagePrompt = ref<string | null>(null);
+const imagePromptApplyable = computed(() => Boolean(imagePrompt.value) && imagePrompt.value!.trim() !== (data.value.prompt ?? "").trim());
+
+async function loadImagePrompt(url: string) {
+  const taskId = taskIdFromImageUrl(url);
+  if (!taskId) return;
+  let cached = promptCache.get(url);
+  if (cached === undefined) {
+    const directory = getPersistence?.()?.directory;
+    if (!directory) return;
+    try {
+      const response = await fetch("/api/ai/media/tasks/prompt", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-toonflow-workspace": "1" },
+        body: JSON.stringify({ directory, taskIds: [taskId] }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!response.ok) return;
+      const payload = await response.json() as { data?: { taskId?: string; prompt?: string }[] };
+      cached = payload?.data?.find(item => item?.taskId === taskId)?.prompt ?? null;
+      promptCache.set(url, cached);
+    } catch {
+      return;
+    }
+  }
+  if (imagePrompt.value === null || outputFile.value?.url === url) imagePrompt.value = cached ?? null;
+}
+
+function applyImagePrompt() {
+  if (imagePrompt.value) applyPrompt(imagePrompt.value);
+}
+
+// ACT: 换图只刷新“可取的原词”，输入框内容一律不动，用户改到一半的稿不会被吞掉。
+watch(() => outputFile.value?.url, url => {
+  imagePrompt.value = null;
+  if (url) void loadImagePrompt(url);
+}, { immediate: true });
+
 function selectHistory(value: { url: string; mimeType: string }) {
   // ACT: 从历史里回到旧图时，若它正好是当前候选组里的某张，就把主图标记同步过去。
   const index = candidates.value.findIndex(item => item.url === value.url);
   if (index >= 0) return selectCandidate(index);
-  clearCandidates();
+  // ACT: 从历史切走时保留本批候选，胶囊还在，点回去就能切回候选。
   outputs.value.image = { dataType: "IMAGE", value };
 }
 
 function selectCandidate(index: number) {
   if (generating.value) return;
   const picked = pickCandidate(index);
-  if (picked) outputs.value.image = { dataType: "IMAGE", value: picked };
+  if (!picked) return;
+  outputs.value.image = { dataType: "IMAGE", value: picked };
 }
 
 nodeEvent.on("save", (reason) => {
@@ -578,6 +671,19 @@ nodeTools.register({
   overflow: hidden;
   border-radius: var(--el-border-radius-base);
 
+  // ACT: 胶囊平时不出现，鼠标进入图片区才淡入，尽量不遮住原图。
+  :deep(.stackPill) {
+    opacity: 0;
+    transition: opacity 0.14s ease;
+  }
+
+  &:hover :deep(.stackPill),
+  &:focus-within :deep(.stackPill) {
+    opacity: 1;
+  }
+
+  :deep(.stackPill:has(.stackTrigger.open)) { opacity: 1; }
+
   .inpaintGuide {
     position: relative;
     width: 100%;
@@ -596,6 +702,28 @@ nodeTools.register({
 
 .promptCard {
   .inpaintInfo { margin-bottom: 8px; }
+  // ACT: 取词做成图标，跟展开、翻译按钮排成一条竖列，不占额外高度。
+  .promptApplyButton {
+    position: absolute;
+    top: 58px;
+    right: 10px;
+    z-index: 11;
+    width: 24px;
+    height: 24px;
+    padding: 4px;
+    color: var(--el-text-color-secondary);
+
+    &:hover:not(.is-disabled) { color: var(--el-color-primary); }
+
+    // ACT: 已经取过词时保持置灰但仍在原位，位置不跳、也不误导可点。
+    &.is-disabled,
+    &:disabled {
+      color: var(--el-text-color-disabled);
+      cursor: default;
+      opacity: 0.55;
+    }
+  }
+
   .promptFooter {
     display: flex;
     align-items: center;
