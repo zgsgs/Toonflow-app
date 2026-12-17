@@ -71,7 +71,7 @@
           @change="(value) => updateGeneralSettings({ generationWatermark: value === true })" />
       </div>
     </section>
-    <section v-if="!publicWeb && currentUser?.role !== 'user'" class="settingSection" aria-labelledby="assetFoldersExpandedTitle">
+    <section v-if="!publicWeb" class="settingSection" aria-labelledby="assetFoldersExpandedTitle">
       <div class="settingHeader">
         <div class="settingInfo">
           <h3 id="assetFoldersExpandedTitle">素材库文件夹默认展开</h3>

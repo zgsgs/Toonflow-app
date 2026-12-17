@@ -362,7 +362,7 @@ flow.onNodeDragStop(({ nodes }) => {
   const dragged = nodes.filter(mediaResults.isPersistent);
   void nextTick()
     .then(() => new Promise<void>(resolve => globalThis.requestAnimationFrame(() => resolve())))
-    .then(() => finishGroupDrag(flow.getNodes.value, dragged, { adopt: Boolean(event?.altKey) }))
+    .then(() => finishGroupDrag(flow.getNodes.value, dragged, { adopt: Boolean((event as MouseEvent | undefined)?.altKey) }))
     .then(() => separateOverlaps(flow, nodes.map(node => node.id)))
     .then(() => growGroupsAround(flow.getNodes.value, dragged.map(node => node.id)))
     .catch(() => {});

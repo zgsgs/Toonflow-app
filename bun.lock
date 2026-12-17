@@ -724,7 +724,7 @@
     },
     "packages/nodes/audioGenerationNode": {
       "name": "@toonflow/node-audio-generation",
-      "version": "2.0.0",
+      "version": "2.3.1",
       "dependencies": {
         "@tabler/icons-vue": "^3.46.0",
       },
@@ -789,7 +789,7 @@
     },
     "packages/nodes/imageGenerationNode": {
       "name": "@toonflow/node-image-generation",
-      "version": "2.0.0",
+      "version": "2.4.3",
       "dependencies": {
         "@tabler/icons-vue": "^3.46.0",
       },
@@ -906,7 +906,7 @@
     },
     "packages/nodes/videoGenerationNode": {
       "name": "@toonflow/node-video-generation",
-      "version": "2.0.0",
+      "version": "2.4.2",
       "dependencies": {
         "@tabler/icons-vue": "^3.46.0",
       },

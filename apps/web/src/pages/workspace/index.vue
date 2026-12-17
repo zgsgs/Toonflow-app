@@ -78,6 +78,8 @@ import { computed, defineAsyncComponent, effectScope, h, nextTick, onMounted, on
 import { useRouter } from "vue-router";
 import axios from "axios";
 import { ElMessage, ElMessageBox } from "element-plus";
+import { IconFileText, IconVector } from "@tabler/icons-vue";
+import { useProviderBalances } from "@/lib/providerBilling";
 import settings from "@/components/settings/index.vue";
 import modelInstallDialog from "@/components/settings/panels/pluginMarket/modelInstallDialog.vue";
 import modelLoginGuide from "@/components/modelLoginGuide.vue";
