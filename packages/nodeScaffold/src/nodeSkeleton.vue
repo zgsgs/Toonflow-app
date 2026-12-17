@@ -30,7 +30,7 @@
     <div
       v-if="interactive && (documentTarget || (topVisible && slotsVisible))"
       class="floatingSlot topSlot nodrag nopan nowheel"
-      :style="{ width: typeof topWidth === 'number' ? `${topWidth}px` : topWidth }"
+      :style="topSlotStyle"
       @pointerdown.stop
       @mousedown.stop
       @dblclick.stop
@@ -75,7 +75,7 @@
     <div
       v-if="interactive && $slots.bottom && (documentTarget || (bottomVisible && slotsVisible))"
       class="floatingSlot bottomSlot nodrag nopan nowheel"
-      :style="{ width: typeof bottomWidth === 'number' ? `${bottomWidth}px` : bottomWidth }"
+      :style="bottomSlotStyle"
       @pointerdown.stop
       @mousedown.stop
       @dblclick.stop
@@ -128,7 +128,7 @@
     <div
       class="cardContainer"
       :class="{ targetZones: !readOnly && !loading && !documentTarget && !localStartHandle }"
-      :style="mediaWidth ? { flex: 'none', height: `${(mediaWidth - 18) / mediaAspect! + 18}px` } : undefined">
+      :style="mediaWidth ? { flex: 'none', height: `${mediaWidth / mediaAspect!}px` } : undefined">
       <span v-if="documentTarget && titleDetail" class="documentDetail" dir="ltr">{{ titleDetail }}</span>
       <el-card
         v-loading="loadingOptions"
@@ -137,7 +137,7 @@
         :aria-busy="processing ? true : undefined"
         :aria-label="processingTask?.text"
         shadow="never"
-        :bodyStyle="{ padding: '8px' }"
+        :bodyStyle="contentBodyStyle"
         :style="{ minHeight: `${cardHeight}px` }">
         <div v-if="loading" class="loadingContent" role="status" aria-label="节点加载中">
           <icon-loader2 class="loadingIcon" :size="24" aria-hidden="true" />
@@ -347,7 +347,27 @@ const {
 } = useVueFlow();
 const batchHistory = inject<((action: () => Promise<void>) => Promise<void>) | undefined>("batchCanvasHistory", undefined);
 // 卡片边框 2px 与内边距 16px 之外的内容区按媒体比例铺满；拖动卡片高度不能低于端口所需高度。
-const mediaMinWidth = computed(() => Math.max(160, (cardHeight.value - 18) * (props.mediaAspect || 0) + 18));
+// ACT: 媒体节点不需要卡片内边距，画面直接贴到卡片边缘；文本类节点仍保留 8px 呼吸。
+const contentBodyStyle = computed(() => ({ padding: mediaWidth.value ? "0" : "8px" }));
+// ACT: 画布放大时下方面板按 1/zoom 反向缩放，屏幕上的尺寸保持不变，避免提示词框跟着一起放大到看不全。
+// 缩小画布（zoom < 1）不做反向放大，否则面板会撑满整屏。
+const topSlotStyle = computed(() => {
+  const zoom = Number(viewport.value?.zoom) || 1;
+  return {
+    width: typeof props.topWidth === "number" ? `${props.topWidth}px` : props.topWidth,
+    transformOrigin: "50% 100%",
+    transform: zoom > 1 ? `translateX(-50%) scale(${1 / zoom})` : undefined,
+  };
+});
+const bottomSlotStyle = computed(() => {
+  const zoom = Number(viewport.value?.zoom) || 1;
+  return {
+    width: typeof props.bottomWidth === "number" ? `${props.bottomWidth}px` : props.bottomWidth,
+    transformOrigin: "50% 0",
+    transform: zoom > 1 ? `translateX(-50%) scale(${1 / zoom})` : undefined,
+  };
+});
+const mediaMinWidth = computed(() => Math.max(160, cardHeight.value * (props.mediaAspect || 0)));
 // 媒体节点只取保存的宽度，高度由比例计算，未缩放时内容高 240。
 // 高度写在 cardContainer：el-card 自带全属性过渡，直接改卡片高度会让缩放滞后。
 const mediaWidth = computed(() => {
@@ -355,7 +375,7 @@ const mediaWidth = computed(() => {
   if (!aspect || !Number.isFinite(aspect) || documentTarget.value) return;
   const style = typeof node.style === "function" ? node.style(node) : node.style;
   const width = props.readOnly ? NaN : Number.parseFloat(String(style?.width));
-  return Math.max(mediaMinWidth.value, Number.isFinite(width) ? width : 240 * aspect + 18);
+  return Math.max(mediaMinWidth.value, Number.isFinite(width) ? width : 240 * aspect);
 });
 const resizedStyle = computed(() => {
   if (mediaWidth.value) return { width: `${mediaWidth.value}px` };
@@ -404,7 +424,7 @@ function setNodeSize(base: { width: number; height: number }, dx: number, dy: nu
   }
   // 媒体节点锁定比例：按位移更大的方向换算宽度；保存高度供媒体清空后保持外框。
   const width = Math.max(mediaMinWidth.value, base.width + (Math.abs(dx) >= Math.abs(dy * aspect) ? dx : dy * aspect));
-  node.style = { ...style, width: `${width}px`, height: `${(width - 18) / aspect + 18 + titleHeight}px` };
+  node.style = { ...style, width: `${width}px`, height: `${width / aspect + titleHeight}px` };
 }
 
 function moveResize(event: PointerEvent) {
@@ -1048,6 +1068,20 @@ watch(
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     pointer-events: none;
+  }
+
+  /* ACT: 媒体节点去掉外框与内边距，画面铺满卡片；仅选中时给一圈发亮描边，其余状态完全隐形。 */
+  &.mediaSized .cardContainer .contentCard {
+    border: none;
+    background: transparent;
+
+    :deep(.el-card__body) { padding: 0 !important; }
+
+    &.selected {
+      box-shadow:
+        0 0 0 2px color-mix(in srgb, var(--el-color-primary) 70%, transparent),
+        0 0 18px 3px color-mix(in srgb, var(--el-color-primary) 30%, transparent);
+    }
   }
 
   /* 纯触屏用点选节点切换尺寸和操作按钮。 */
