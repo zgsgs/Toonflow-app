@@ -31,8 +31,9 @@
     "./useModelForm": "./src/useModelForm.ts",
     "./useAudioTranscription": "./src/useAudioTranscription.ts",
     "./groupNodeModels": "./src/groupNodeModels.ts",
-    "./candidateStack": "./src/components/candidateStack.vue",
-    "./useMediaCandidates": "./src/useMediaCandidates.ts"
+    "./useMediaCandidates": "./src/useMediaCandidates.ts",
+    "./stackPill": "./src/components/stackPill.vue",
+    "./historyPill": "./src/components/historyPill.vue"
   },
   "scripts": {
     "typecheck": "vue-tsc --noEmit"
