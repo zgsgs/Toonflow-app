@@ -266,7 +266,8 @@ export async function getMediaPrice(directory: string | undefined, mediaType: "i
   // 参考视频提交前会被截取时，按截取后的时长估价，不超过文件实际时长。
   if (prepared.type === "video" && videoDurations) prepared.videos = prepared.videos?.map((video, index) => videoDurations[index] === undefined ? video
     : { ...video, duration: Math.min(video.duration ?? Infinity, videoDurations[index]) });
-  return getProviderPrice(provider, prepared, fresh);
+  // ACT: 计价请求用的是引用描述（ProviderPriceReference），与生成用的 MediaInput 不同；只在计价入口收窄类型。
+  return getProviderPrice(provider, prepared as unknown as ProviderPriceRequest, fresh);
 }
 
 export async function generateMedia(

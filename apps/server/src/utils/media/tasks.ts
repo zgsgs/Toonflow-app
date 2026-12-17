@@ -667,7 +667,7 @@ export type TaskPromptRecord = {
 };
 
 // ACT: 图片/视频/音频节点切换历史时，需要拿回当时用的提示词，按任务记录只读返回。
-export async function prompts(cwd: string, taskIds: string[], owner?: AuthIdentity | null): Promise<TaskPromptRecord[]> {
+export async function prompts(cwd: string, taskIds: string[], owner?: Identity | null): Promise<TaskPromptRecord[]> {
   requireOwner(owner);
   cwd = await realpath(cwd);
   return Promise.all(taskIds.map(async taskId => {
