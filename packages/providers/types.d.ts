@@ -150,6 +150,8 @@ interface ImageRequest extends MediaRequest {
   quality?: string;
   /** 输出编码格式，如 png、jpeg、webp。 */
   outputFormat?: string;
+  /** 是否附带供应商水印；未指定时由全局设置补齐，供应商只负责映射到平台参数。 */
+  watermark?: boolean;
 }
 
 interface VideoRequest extends MediaRequest {
@@ -169,6 +171,7 @@ interface VideoRequest extends MediaRequest {
   /** 分辨率档位，如 720p、1080p。 */
   resolution?: string;
   generateAudio?: boolean;
+  /** 是否附带供应商水印；未指定时由全局设置补齐，供应商只负责映射到平台参数。 */
   watermark?: boolean;
 }
 

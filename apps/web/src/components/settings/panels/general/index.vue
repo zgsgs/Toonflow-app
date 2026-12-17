@@ -61,7 +61,7 @@
       <div class="settingHeader">
         <div class="settingInfo">
           <h3 id="generationWatermarkTitle">生成内容带水印</h3>
-          <p class="description">生成图片和视频时附带供应商水印。关闭时请求显式关闭水印，成品更干净；供应商是否支持该参数以各自实现为准。</p>
+          <p class="description">生成图片和视频时附带供应商水印。每次请求都会显式下发该开关，默认关闭，成品更干净；供应商是否支持以各自实现为准。</p>
         </div>
         <el-switch
           :modelValue="generalSettings.generationWatermark"

@@ -55,15 +55,9 @@ function watermarkDefault() {
   return settings?.general?.generationWatermark === true;
 }
 
-/** 节点未显式指定水印时按全局设置补齐；图片走 other.watermark，视频走 watermark 字段。 */
-function withWatermarkDefault<T extends ImageRequest | VideoRequest>(request: T, type: "image" | "video"): T {
-  if (!watermarkDefault()) return request;
-  if (type === "video") {
-    const video = request as VideoRequest;
-    return (video.watermark === undefined ? { ...video, watermark: true } : video) as T;
-  }
-  const image = request as ImageRequest;
-  return (image.other?.watermark === undefined ? { ...image, other: { ...image.other, watermark: true } } : image) as T;
+/** 水印默认值只在设置层定义一次；请求显式指定时保留原值，供应商只做平台参数映射。 */
+function withWatermarkDefault<T extends ImageRequest | VideoRequest>(request: T): T {
+  return (request.watermark === undefined ? { ...request, watermark: watermarkDefault() } : request) as T;
 }
 
 function mediaErrorMessage(value: unknown, config: Record<string, unknown>, depth = 0): string {
@@ -764,8 +758,8 @@ export async function loadMediaProviderSource(source: string, config: Record<str
         const input = request as ImageRequest | VideoRequest | AudioRequest;
         const prepared = definition.processMedia ? await definition.processMedia.call(context, input) : input;
         // ACT: 预处理沿用原生成类型，在动态分发边界按对应方法收窄请求。
-        if (name === "generateImage") return await generate.call(context, withWatermarkDefault(prepared as ImageRequest, "image"));
-        if (name === "generateVideo") return await generate.call(context, withWatermarkDefault(prepared as VideoRequest, "video"));
+        if (name === "generateImage") return await generate.call(context, withWatermarkDefault(prepared as ImageRequest));
+        if (name === "generateVideo") return await generate.call(context, withWatermarkDefault(prepared as VideoRequest));
         return await generate.call(context, prepared as AudioRequest);
       }
       catch (error) {

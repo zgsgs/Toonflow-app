@@ -963,7 +963,7 @@
   "生成内容带水印": [
     "apps/web/src/components/settings/panels/general/index.vue"
   ],
-  "生成图片和视频时附带供应商水印。关闭时请求显式关闭水印，成品更干净；供应商是否支持该参数以各自实现为准。": [
+  "生成图片和视频时附带供应商水印。每次请求都会显式下发该开关，默认关闭，成品更干净；供应商是否支持以各自实现为准。": [
     "apps/web/src/components/settings/panels/general/index.vue"
   ],
   "素材库文件夹默认展开": [
