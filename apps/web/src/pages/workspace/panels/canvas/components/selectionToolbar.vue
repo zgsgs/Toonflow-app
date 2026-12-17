@@ -84,8 +84,8 @@
       </el-popover>
       <span class="toolbarDivider" aria-hidden="true" />
       <el-button text :icon="IconCopyPlus" :disabled="busy || disabled" @click="operate('duplicate')">创建副本</el-button>
-      <el-button text :icon="IconBoxMultiple" :disabled="busy || disabled" @click="operate('group')">打组</el-button>
-      <el-button text :icon="IconDeselect" :disabled="busy || disabled || !hasGroup" @click="operate('ungroup')">解组</el-button>
+      <el-button text :icon="IconFolderPlus" :disabled="busy || disabled" @click="operate('group')">打组</el-button>
+      <el-button text :icon="IconFolderOff" :disabled="busy || disabled || !hasGroup" @click="operate('ungroup')">解组</el-button>
       <el-button text :icon="IconTrash" :disabled="busy || disabled || !canDelete" @click="emit('deleteSelection')">删除</el-button>
     </div>
   </el-card>
@@ -96,7 +96,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import { getRectOfNodes, useVueFlow, type GraphNode, type Node, type XYPosition } from "@vue-flow/core";
 import { ElButton, ElCard, ElColorPicker, ElMessage, ElPopover } from "element-plus";
 import {
-  IconCopyPlus, IconBoxMultiple, IconDeselect, IconTrash,
+  IconCopyPlus, IconFolderPlus, IconFolderOff, IconTrash,
   IconLayoutGrid, IconLayoutColumns, IconLayoutRows,
   IconLayoutAlignLeft, IconLayoutAlignCenter, IconLayoutAlignRight,
   IconLayoutAlignTop, IconLayoutAlignMiddle, IconLayoutAlignBottom,
