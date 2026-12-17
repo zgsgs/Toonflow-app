@@ -349,14 +349,17 @@ const batchHistory = inject<((action: () => Promise<void>) => Promise<void>) | u
 // 卡片边框 2px 与内边距 16px 之外的内容区按媒体比例铺满；拖动卡片高度不能低于端口所需高度。
 // ACT: 媒体节点不需要卡片内边距，画面直接贴到卡片边缘；文本类节点仍保留 8px 呼吸。
 const contentBodyStyle = computed(() => ({ padding: mediaWidth.value ? "0" : "8px" }));
-// ACT: 画布放大时下方面板按 1/zoom 反向缩放，屏幕上的尺寸保持不变，避免提示词框跟着一起放大到看不全。
-// 缩小画布（zoom < 1）不做反向放大，否则面板会撑满整屏。
+// ACT: 上下两个浮层（选中工具条、提示词面板）始终按 1/zoom 反向缩放，屏幕上像素尺寸恒定：
+// 放大时不会撑到看不全，缩小时也不会跟着缩成一小块看不清。
+// 缩得很小时封顶 MAX_COUNTER_SCALE 倍，避免浮层比周围节点大出一大截、把邻居全盖住。
+/** 反向缩放封顶倍数：画布缩到 20% 时浮层最多放大到 3 倍，不再继续撑大。 */
+const MAX_COUNTER_SCALE = 3;
 const topSlotStyle = computed(() => {
   const zoom = Number(viewport.value?.zoom) || 1;
   return {
     width: typeof props.topWidth === "number" ? `${props.topWidth}px` : props.topWidth,
     transformOrigin: "50% 100%",
-    transform: zoom > 1 ? `translateX(-50%) scale(${1 / zoom})` : undefined,
+    transform: `translateX(-50%) scale(${Math.min(1 / zoom, MAX_COUNTER_SCALE)})`,
   };
 });
 const bottomSlotStyle = computed(() => {
@@ -364,7 +367,7 @@ const bottomSlotStyle = computed(() => {
   return {
     width: typeof props.bottomWidth === "number" ? `${props.bottomWidth}px` : props.bottomWidth,
     transformOrigin: "50% 0",
-    transform: zoom > 1 ? `translateX(-50%) scale(${1 / zoom})` : undefined,
+    transform: `translateX(-50%) scale(${Math.min(1 / zoom, MAX_COUNTER_SCALE)})`,
   };
 });
 const mediaMinWidth = computed(() => Math.max(160, cardHeight.value * (props.mediaAspect || 0)));
