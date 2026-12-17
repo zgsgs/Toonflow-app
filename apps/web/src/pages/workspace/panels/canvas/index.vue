@@ -203,7 +203,7 @@ import selectionToolbar from "./components/selectionToolbar.vue";
 import nodeSearch from "./components/nodeSearch.vue";
 import collabOverlay from "./components/collabOverlay.vue";
 import alignmentGuides from "./components/alignmentGuides.vue";
-import { finishGroupDrag, fitGroupBounds, getSelectionTree } from "./selectionNodes";
+import { finishGroupDrag, fitGroupBounds, getSelectionTree, growGroupsAround } from "./selectionNodes";
 import { separateOverlaps } from "./overlapGuard";
 import type { NodeOutput } from "@toonflow/nodes-scaffold/values";
 import { getAssetOutputs, validateConnection, type NodeConnectionFeedback, type NodeHandle } from "@toonflow/nodes-scaffold/connection";
@@ -356,13 +356,15 @@ flow.onNodeDragStop(({ nodes }) => {
     copy.finish();
     return;
   }
-  // ACT: 松手后若与邻居压在一块，按「穿透最浅的轴」把刚拖动的节点推开，保证画布上永远不堆叠。
+  // ACT: 松手后按顺序收尾：先按落点判归属（进组/出组），再防堆叠错开，最后把框放大到仍能包住节点。
   // ACT: 位置要等一帧才写回节点对象，所以先在下一帧再判定重叠，否则量到的是拖动前的位置。
-  // ACT: 先错开、再判归属——否则节点被错开挪出分组后，归属还停在旧分组，下次贴合又会把分组撑大。
+  // ACT: 归属必须用落点判断——先错开的话，拖进分组的节点会被邻居推开、落在框外，就再也进不了组。
+  const dragged = nodes.filter(mediaResults.isPersistent);
   void nextTick()
     .then(() => new Promise<void>(resolve => globalThis.requestAnimationFrame(() => resolve())))
+    .then(() => finishGroupDrag(flow.getNodes.value, dragged, { adopt: Boolean(event?.altKey) }))
     .then(() => separateOverlaps(flow, nodes.map(node => node.id)))
-    .then(() => finishGroupDrag(flow.getNodes.value, nodes.filter(mediaResults.isPersistent), { adopt: Boolean(event?.altKey) }))
+    .then(() => growGroupsAround(flow.getNodes.value, dragged.map(node => node.id)))
     .catch(() => {});
 });
 const canvasHistory = useCanvasHistory(flow, mediaResults.isPersistent, () =>

@@ -171,3 +171,22 @@ export function finishGroupDrag(nodes: GraphNode[], draggedNodes: GraphNode[], o
   fitGroupBounds(nodes, affected);
   if (reparented) nodes.splice(0, nodes.length, ...getSelectionTree(nodes, nodes));
 }
+
+/**
+ * 拖动结束后被防堆叠推开的节点，可能已经挪出了刚归入的分组框。
+ * 这里把它们的祖先分组按「只放大不缩小」重新贴合一次，让框把节点仍包在里面。
+ */
+export function growGroupsAround(nodes: GraphNode[], nodeIds: string[]) {
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  const groups = new Set<GraphNode>();
+  for (const id of nodeIds) {
+    const visited = new Set<string>([id]);
+    let parent = byId.get(byId.get(id)?.parentNode ?? "");
+    while (parent && !visited.has(parent.id)) {
+      visited.add(parent.id);
+      if (parent.type === "canvasGroup") groups.add(parent);
+      parent = byId.get(parent.parentNode ?? "");
+    }
+  }
+  if (groups.size) fitGroupBounds(nodes, groups, { shrink: false });
+}
